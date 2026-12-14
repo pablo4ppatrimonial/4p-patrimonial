@@ -261,10 +261,11 @@ ai-sdr/
 │   └── sdr_core/                 # Python compartilhado (sem I/O): rastreador SPIN,
 │                                 # motor de pontuação, regras de compliance/horário,
 │                                 # prompts versionados, schemas Pydantic
-├── db/
-│   ├── migrations/               # SQL versionado (Supabase CLI)
-│   ├── seed/                     # somente dados de desenvolvimento, marcados como tal
-│   └── tests/                    # testes de RLS (pgTAP)
+├── supabase/                     # projeto da Supabase CLI (Postgres 17 + Auth locais)
+│   ├── config.jsonc
+│   ├── migrations/               # SQL versionado
+│   ├── seed.sql                  # somente dados de desenvolvimento, marcados como tal
+│   └── tests/                    # testes de RLS (pgTAP, `supabase test db`)
 ├── infra/
 │   ├── docker/                   # Dockerfiles
 │   ├── livekit/                  # livekit.yaml, sip.yaml

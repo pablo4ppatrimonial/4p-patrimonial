@@ -1,0 +1,47 @@
+# Atalhos de desenvolvimento do AI SDR. Requer: Docker, uv, pnpm (Node 22).
+SUPABASE := pnpm dlx supabase@3
+
+.PHONY: setup db-up db-down db-status up down logs api web lint test test-integration check
+
+setup:            ## Instala dependências Python e Node e cria o .env
+	uv sync
+	cd apps/web && pnpm install
+	test -f .env || cp .env.example .env
+	test -f apps/web/.env.local || cp apps/web/.env.example apps/web/.env.local
+
+db-up:            ## Sobe o Supabase local (Postgres 17 + Auth + Studio)
+	$(SUPABASE) start
+
+db-down:
+	$(SUPABASE) stop
+
+db-status:
+	$(SUPABASE) status
+
+up:               ## Sobe Redis, API e web em contêineres
+	docker compose up -d --build
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f api web
+
+api:              ## API com recarga automática (fora do Docker)
+	uv run --env-file .env uvicorn sdr_api.main:create_app --factory --reload --port 8000 --no-access-log
+
+web:              ## Frontend em modo desenvolvimento (fora do Docker)
+	cd apps/web && pnpm dev
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+	cd apps/web && pnpm lint && pnpm typecheck
+
+test:             ## Testes unitários (sem dependências externas)
+	uv run pytest -m "not integration"
+
+test-integration: ## Testes que usam Postgres e Redis reais (rode db-up e up antes)
+	uv run --env-file .env pytest -m integration
+
+check: lint test

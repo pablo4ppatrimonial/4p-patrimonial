@@ -1,0 +1,51 @@
+# Ambiente de desenvolvimento do AI SDR.
+#
+# Banco de dados e autenticação vêm do Supabase local (`make db-up`), que roda
+# nos próprios contêineres gerenciados pela Supabase CLI. Este arquivo sobe o
+# restante: Redis, API e frontend. LiveKit e workers entram na Fase 2.
+#
+#   cp .env.example .env
+#   make db-up      # Supabase local (Postgres 17 + Auth + Studio)
+#   make up         # Redis + API + web
+
+name: ai-sdr
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    image: ai-sdr-api
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+    env_file: .env
+    environment:
+      # Dentro do contêiner, "localhost" é o próprio contêiner: usamos o host.
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?defina DATABASE_URL_DOCKER no .env}
+      REDIS_URL: redis://redis:6379/0
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  web:
+    image: ai-sdr-web
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [api]
+
+volumes:
+  redis-data:

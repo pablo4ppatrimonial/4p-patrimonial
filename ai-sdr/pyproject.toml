@@ -1,0 +1,43 @@
+[project]
+name = "ai-sdr"
+version = "0.1.0"
+description = "AI SDR — workspace Python (API, workers, agente de voz e núcleo de domínio)"
+requires-python = ">=3.12"
+dependencies = ["ai-sdr-api", "sdr-core"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["services/api", "packages/sdr_core"]
+
+[tool.uv.sources]
+sdr-core = { workspace = true }
+ai-sdr-api = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "httpx2",
+  "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "SIM"]
+ignore = ["S101"]  # assert é permitido em testes
+
+[tool.ruff.lint.isort]
+known-first-party = ["sdr_api", "sdr_core"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["services/api/tests", "packages/sdr_core/tests"]
+markers = [
+  "integration: exige Postgres e Redis reais (DATABASE_URL e REDIS_URL)",
+]
