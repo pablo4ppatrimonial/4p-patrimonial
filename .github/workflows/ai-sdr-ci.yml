@@ -17,16 +17,9 @@ defaults:
 
 jobs:
   python:
-    name: Python (lint + testes)
+    name: Python + banco (lint, testes, RLS)
     runs-on: ubuntu-latest
     services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
       redis:
         image: redis:7.4-alpine
         ports: ["6379:6379"]
@@ -38,6 +31,9 @@ jobs:
         with:
           python-version: "3.13"
           enable-cache: true
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
       - run: uv sync --frozen
       - name: Lint
         run: |
@@ -45,10 +41,17 @@ jobs:
           uv run ruff format --check .
       - name: Testes unitários
         run: uv run pytest -m "not integration"
-      - name: Testes de integração (Postgres e Redis reais)
+      - name: Supabase local (Postgres 17 + Auth) com as migrations e o seed
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-          REDIS_URL: redis://localhost:6379/0
+          EXCLUDE: kong,mailpit,postgrest,studio,storage-api,imgproxy,postgres-meta,vector,logflare,supavisor,realtime,edge-runtime
+        run: supabase start -x "$EXCLUDE"
+      - name: Testes de RLS e isolamento (pgTAP)
+        run: supabase test db
+      - name: Testes de integração (papel sdr_api, Postgres e Redis reais)
+        env:
+          DATABASE_URL: postgresql://sdr_api:sdr_api_local_dev@127.0.0.1:54322/postgres
+          DATABASE_ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          REDIS_URL: redis://127.0.0.1:6379/0
         run: uv run pytest -m integration
 
   web:

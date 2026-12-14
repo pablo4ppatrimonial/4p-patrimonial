@@ -10,7 +10,7 @@ Convenções:
 
 | Variável | Obrigatória | Segredo | Padrão | Descrição |
 |---|---|---|---|---|
-| `DATABASE_URL` | sim | sim | — | Conexão Postgres. Aceita `postgresql://...` (formato do Supabase); a API usa o driver `asyncpg`. Em produção, usar um papel **sem `BYPASSRLS`** (Etapa 1.2). |
+| `DATABASE_URL` | sim | sim | — | Conexão Postgres com o papel **`sdr_api`** (sem `BYPASSRLS`; ver `docs/database.md`). Aceita `postgresql://...`; a API usa o driver `asyncpg`. Nunca use `postgres` nem a `service_role`. |
 | `REDIS_URL` | sim | sim (produção) | — | Conexão Redis (filas e rate limit). |
 | `APP_ENV` | não | não | `development` | `development`, `test`, `staging` ou `production`. Em `production` a documentação interativa (`/docs`) é desligada. |
 | `LOG_LEVEL` | não | não | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. Logs saem em JSON, uma linha por evento. |
@@ -22,6 +22,12 @@ Convenções:
 | Variável | Obrigatória | Segredo | Padrão | Descrição |
 |---|---|---|---|---|
 | `API_INTERNAL_URL` | sim | não | — | URL da API vista pelo servidor Next.js (no Docker: `http://api:8000`). Só usada no servidor, nunca exposta ao navegador. |
+
+## Testes de integração
+
+| Variável | Obrigatória | Segredo | Descrição |
+|---|---|---|---|
+| `DATABASE_ADMIN_URL` | só para `make test-integration` | sim | Conexão com o papel `postgres`, usada **apenas** pelos testes para criar e remover usuários de teste. A API nunca a lê. |
 
 ## Docker Compose (desenvolvimento)
 

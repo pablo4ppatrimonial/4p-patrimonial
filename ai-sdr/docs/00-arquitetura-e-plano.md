@@ -289,7 +289,9 @@ ai-sdr/
 - **Tabelas *append-only*** para auditoria e consumo (`audit_logs`, `usage_ledger`).
 - Tabelas de alto volume (`call_events`, `transcript_segments`) prontas para particionamento por mês quando necessário.
 
-### 7.2 Esquema (rascunho para validação — vira migration na Fase 1)
+### 7.2 Esquema (rascunho original da análise)
+
+> **Implementado na Etapa 1.2** em `supabase/migrations/`, com estas mudanças em relação ao rascunho abaixo: tabelas no schema `sdr` (fora do alcance das chaves públicas do Supabase), `text` + `check` no lugar de tipos `enum` (mais fácil de evoluir), chaves estrangeiras compostas `(org_id, id)` entre tabelas de empresa e responsáveis validados contra `memberships`. Detalhes em [`database.md`](database.md).
 
 ```sql
 create extension if not exists pgcrypto;

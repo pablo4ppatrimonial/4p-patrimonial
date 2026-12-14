@@ -1,7 +1,7 @@
 # Atalhos de desenvolvimento do AI SDR. Requer: Docker, uv, pnpm (Node 22).
 SUPABASE := pnpm dlx supabase@3
 
-.PHONY: setup db-up db-down db-status up down logs api web lint test test-integration check
+.PHONY: setup db-up db-down db-status db-reset db-test up down logs api web lint test test-integration check
 
 setup:            ## Instala dependências Python e Node e cria o .env
 	uv sync
@@ -17,6 +17,12 @@ db-down:
 
 db-status:
 	$(SUPABASE) status
+
+db-reset:         ## Recria o banco local do zero (migrations + seed). Apaga dados locais.
+	$(SUPABASE) db reset
+
+db-test:          ## Testes pgTAP de RLS e isolamento entre empresas
+	$(SUPABASE) test db
 
 up:               ## Sobe Redis, API e web em contêineres
 	docker compose up -d --build
@@ -44,4 +50,4 @@ test:             ## Testes unitários (sem dependências externas)
 test-integration: ## Testes que usam Postgres e Redis reais (rode db-up e up antes)
 	uv run --env-file .env pytest -m integration
 
-check: lint test
+check: lint test db-test
