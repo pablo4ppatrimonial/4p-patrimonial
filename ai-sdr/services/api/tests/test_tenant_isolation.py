@@ -5,65 +5,16 @@ Exige o Supabase local com as migrations aplicadas (`make db-up`) e:
   DATABASE_ADMIN_URL -> papel postgres, só para criar/remover usuários de teste
 """
 
-import os
 import uuid
-from collections.abc import AsyncIterator
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from sdr_api.core.config import Settings
 from sdr_api.core.db import tenant_transaction
 
 pytestmark = pytest.mark.integration
-
-
-def _asyncpg(url: str) -> str:
-    return Settings(
-        database_url=url, redis_url="redis://unused", supabase_auth_url="http://unused"
-    ).database_url
-
-
-@pytest.fixture
-async def engines() -> AsyncIterator[tuple[AsyncEngine, AsyncEngine]]:
-    api_url = os.environ.get("DATABASE_URL")
-    admin_url = os.environ.get("DATABASE_ADMIN_URL")
-    if not (api_url and admin_url):
-        pytest.skip("DATABASE_URL e DATABASE_ADMIN_URL não definidos")
-    # pool_size=1: força a reutilização da MESMA conexão entre transações.
-    api = create_async_engine(_asyncpg(api_url), pool_size=1, max_overflow=0)
-    admin = create_async_engine(_asyncpg(admin_url))
-    yield api, admin
-    await api.dispose()
-    await admin.dispose()
-
-
-@pytest.fixture
-async def two_users(
-    engines: tuple[AsyncEngine, AsyncEngine],
-) -> AsyncIterator[tuple[uuid.UUID, uuid.UUID]]:
-    _, admin = engines
-    user_a, user_b = uuid.uuid4(), uuid.uuid4()
-    async with admin.begin() as conn:
-        for user in (user_a, user_b):
-            await conn.execute(
-                text("insert into auth.users (id, email) values (:id, :email)"),
-                {"id": user, "email": f"teste-{user}@teste.local"},
-            )
-    yield user_a, user_b
-    async with admin.begin() as conn:
-        await conn.execute(
-            text(
-                "delete from sdr.organizations where id in "
-                "(select org_id from sdr.memberships where user_id = any(:ids))"
-            ),
-            {"ids": [user_a, user_b]},
-        )
-        await conn.execute(
-            text("delete from auth.users where id = any(:ids)"), {"ids": [user_a, user_b]}
-        )
 
 
 async def _create_org_with_lead(

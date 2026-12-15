@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from sdr_api import health
+from sdr_api.audit.router import router as audit_router
 from sdr_api.core.config import Settings, get_settings
 from sdr_api.core.logging import configure_logging
 from sdr_api.core.middleware import RequestContextMiddleware
@@ -46,4 +47,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(orgs_router)
     app.include_router(operations_router)
+    app.include_router(audit_router)
     return app

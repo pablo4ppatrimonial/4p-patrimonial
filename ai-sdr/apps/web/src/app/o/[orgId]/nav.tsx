@@ -13,13 +13,16 @@ const ITEMS = [
   { href: "/agentes", label: "Agentes de IA" },
   { href: "/equipe", label: "Equipe" },
 ];
+// Só para owner e admin (a API também recusa os demais).
+const MANAGER_ITEMS = [{ href: "/auditoria", label: "Auditoria" }];
 
-export function OrgNav({ orgId }: { orgId: string }) {
+export function OrgNav({ orgId, canManage }: { orgId: string; canManage: boolean }) {
   const pathname = usePathname();
   const base = `/o/${orgId}`;
+  const items = canManage ? [...ITEMS, ...MANAGER_ITEMS] : ITEMS;
   return (
     <nav className="flex gap-1 overflow-x-auto md:flex-col" aria-label="Seções da empresa">
-      {ITEMS.map((item) => {
+      {items.map((item) => {
         const href = base + item.href;
         const active = item.href === "" ? pathname === base : pathname.startsWith(href);
         return (

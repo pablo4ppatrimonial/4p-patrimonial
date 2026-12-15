@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Badge } from "@/components/ui";
 import { UserMenu } from "@/components/user-menu";
 import { getOrganization } from "@/lib/org";
-import { ROLE_LABELS } from "@/lib/types";
+import { MEMBER_MANAGERS, ROLE_LABELS } from "@/lib/types";
 
 import { OrgNav } from "./nav";
 
@@ -26,7 +26,8 @@ async function OrgSwitcher({ params }: { params: Promise<{ orgId: string }> }) {
 
 async function Sidebar({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await params;
-  return <OrgNav orgId={orgId} />;
+  const org = await getOrganization(orgId);
+  return <OrgNav orgId={orgId} canManage={MEMBER_MANAGERS.includes(org.role)} />;
 }
 
 export default function OrgLayout({ children, params }: LayoutProps<"/o/[orgId]">) {

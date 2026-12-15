@@ -1,13 +1,17 @@
 # Atalhos de desenvolvimento do AI SDR. Requer: Docker, uv, pnpm (Node 22).
 SUPABASE := pnpm dlx supabase@3
 
-.PHONY: setup db-up db-down db-status db-reset db-test up down logs api web lint test test-integration check
+.PHONY: setup secrets-rotate db-up db-down db-status db-reset db-test up down logs api web lint test test-integration check
 
 setup:            ## Instala dependências Python e Node e cria o .env
 	uv sync
 	cd apps/web && pnpm install
 	test -f .env || cp .env.example .env
 	test -f apps/web/.env.local || cp apps/web/.env.example apps/web/.env.local
+	uv run python infra/scripts/ensure_master_key.py .env
+
+secrets-rotate:   ## Recifra os segredos com a chave mestra ativa (ver docs/seguranca.md)
+	uv run --env-file .env python -m sdr_api.secrets.rotate
 
 db-up:            ## Sobe o Supabase local (Postgres 17 + Auth + Studio)
 	$(SUPABASE) start

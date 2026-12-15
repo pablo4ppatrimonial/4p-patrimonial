@@ -100,7 +100,8 @@ def accounts(live_settings: Settings) -> Iterator[AccountFactory]:
 
 @pytest.fixture
 def client(live_settings: Settings) -> Iterator[TestClient]:
-    with TestClient(create_app(live_settings)) as c:
+    # IP de documentação (RFC 5737): aparece na auditoria como o IP do cliente.
+    with TestClient(create_app(live_settings), client=("203.0.113.9", 50000)) as c:
         yield c
 
 
@@ -328,3 +329,73 @@ def test_listas_da_operacao_mostram_so_a_empresa_ativa(
         "calls": 0,
         "agents": 0,
     }
+
+
+def test_acoes_sensiveis_aparecem_na_auditoria(
+    client: TestClient, accounts: AccountFactory
+) -> None:
+    dona, convidado, estranho = accounts("dona"), accounts("convidado"), accounts("estranho")
+    org = client.post(
+        "/orgs",
+        json={"name": "Empresa Auditada", "slug": f"aud-{uuid.uuid4().hex[:8]}"},
+        headers=dona.headers,
+    ).json()["id"]
+    invite = client.post(
+        f"/orgs/{org}/invitations",
+        json={"email": convidado.email, "role": "seller"},
+        headers=dona.headers,
+    )
+    token = _token_from(invite.json()["accept_url"])
+    assert (
+        client.post(
+            "/invitations/accept", json={"token": token}, headers=convidado.headers
+        ).status_code
+        == 200
+    )
+    patch = client.patch(
+        f"/orgs/{org}/members/{convidado.id}",
+        json={"role": "viewer"},
+        headers={**dona.headers, "X-Request-ID": "teste-auditoria-1"},
+    )
+    assert patch.status_code == 200
+
+    page = client.get(f"/orgs/{org}/audit-logs", headers=dona.headers)
+    assert page.status_code == 200
+    items = page.json()["items"]
+    actions = [i["action"] for i in items]
+    for expected in (
+        "organizations.insert",
+        "memberships.insert",
+        "invitations.insert",
+        "invitations.update",
+        "memberships.update",
+    ):
+        assert expected in actions, actions
+    assert [i["id"] for i in items] == sorted((i["id"] for i in items), reverse=True)
+
+    role_change = next(i for i in items if i["action"] == "memberships.update")
+    assert role_change["request_id"] == "teste-auditoria-1"
+    assert role_change["actor_email"] == dona.email
+    assert role_change["actor_type"] == "user"
+    assert role_change["ip"] == "203.0.113.9"
+    assert role_change["diff"] == {"alteracoes": {"role": {"de": "seller", "para": "viewer"}}}
+
+    accepted = next(
+        i for i in items if i["action"] == "memberships.insert" and i["entity_id"] == convidado.id
+    )
+    assert accepted["actor_email"] == convidado.email
+    assert all("token_hash" not in str(i["diff"]) for i in items)
+    assert token not in page.text
+
+    # Paginação
+    first = client.get(f"/orgs/{org}/audit-logs?limit=2", headers=dona.headers).json()
+    assert len(first["items"]) == 2 and first["next_before_id"] == first["items"][-1]["id"]
+    rest = client.get(
+        f"/orgs/{org}/audit-logs?before_id={first['next_before_id']}", headers=dona.headers
+    ).json()
+    assert [i["id"] for i in first["items"] + rest["items"]] == [i["id"] for i in items]
+    assert rest["next_before_id"] is None
+
+    # Quem não é owner/admin não vê; quem é de fora nem sabe que a empresa existe.
+    assert client.get(f"/orgs/{org}/audit-logs", headers=convidado.headers).status_code == 403
+    assert client.get(f"/orgs/{org}/audit-logs", headers=estranho.headers).status_code == 404

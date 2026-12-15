@@ -85,3 +85,20 @@ export type Summary = {
   calls: number;
   agents: number;
 };
+
+export type AuditEntry = {
+  id: number;
+  created_at: string;
+  actor_type: "user" | "system" | "ai" | "integration";
+  actor_user_id: string | null;
+  actor_name: string | null;
+  actor_email: string | null;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  diff: Record<string, unknown> | null;
+  ip: string | null;
+  request_id: string | null;
+};
+
+export type AuditPage = { items: AuditEntry[]; next_before_id: number | null };

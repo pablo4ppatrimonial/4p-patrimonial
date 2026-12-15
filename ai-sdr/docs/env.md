@@ -21,6 +21,9 @@ Convenções:
 | `JWKS_CACHE_SECONDS` | não | não | `600` | Por quanto tempo as chaves públicas ficam em cache. Uma chave nova (rotação) é buscada na hora. |
 | `APP_PUBLIC_URL` | não | não | `http://localhost:3000` | Endereço do painel web. O link de convite é `<APP_PUBLIC_URL>/convites/aceitar#token=...`. |
 | `INVITE_TTL_HOURS` | não | não | `168` | Validade dos convites, em horas (1 a 720). |
+| `SECRETS_MASTER_KEYS` | sim em `staging`/`production` | **sim** | — | Chaves mestras da criptografia de credenciais de terceiros, no formato `1:<base64>,2:<base64>` (cada uma com 32 bytes aleatórios). Gere com `uv run python -c "from sdr_api.core.crypto import generate_master_key as g; print(g())"`; `make setup` cria uma no `.env` local. **Perder a chave = perder os segredos**: guarde-a no cofre e em backup separado do banco. Formato inválido impede a API de subir. Rotação em `docs/seguranca.md`. |
+| `SECRETS_ACTIVE_KEY_VERSION` | não | não | maior versão | Versão usada para cifrar segredos novos. Útil para incluir uma chave antes de passar a usá-la. |
+| `FORWARDED_ALLOW_IPS` | não | não | `127.0.0.1` | Lida pelo uvicorn. IPs ou faixas (CIDR) dos proxies cujo `X-Forwarded-For` é aceito: o painel web e o balanceador de carga. O IP do cliente vai para a auditoria. Nunca use `*` com a API exposta à internet: qualquer um forjaria o IP. |
 
 ## Frontend (`apps/web`)
 
@@ -52,7 +55,6 @@ Ainda **não** são lidas pelo código; entram nesta tabela quando forem impleme
 
 | Etapa | Variáveis |
 |---|---|
-| 1.5 Segredos | `SECRETS_MASTER_KEY` |
 | 2 Voz e telefonia | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `OPENAI_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` |
 | 5 Integrações | `META_APP_SECRET`, `META_VERIFY_TOKEN`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |
 | Observabilidade | `SENTRY_DSN` |

@@ -18,9 +18,20 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from sdr_api.core.logging import client_ip_var, request_id_var
+
+# app.request_id e app.client_ip são lidos pelo gatilho de auditoria
+# (sdr.audit_row_change): em qual requisição e de qual IP a mudança aconteceu.
+# Tudo num único comando: uma ida ao banco por transação.
 _SET_CONTEXT = text(
-    "select set_config('app.org_id', :org_id, true), set_config('app.user_id', :user_id, true)"
+    "select set_config('app.org_id', :org_id, true), set_config('app.user_id', :user_id, true),"
+    " set_config('app.request_id', :request_id, true),"
+    " set_config('app.client_ip', :client_ip, true)"
 )
+
+
+def _request_context() -> dict[str, str]:
+    return {"request_id": request_id_var.get() or "", "client_ip": client_ip_var.get() or ""}
 
 
 @asynccontextmanager
@@ -39,12 +50,20 @@ async def tenant_transaction(
     async with engine.begin() as conn:
         await conn.execute(
             _SET_CONTEXT,
-            {"org_id": str(org_id) if org_id else "", "user_id": str(user_id) if user_id else ""},
+            {
+                "org_id": str(org_id) if org_id else "",
+                "user_id": str(user_id) if user_id else "",
+                **_request_context(),
+            },
         )
         yield conn
 
 
-_SET_USER = text("select set_config('app.user_id', :user_id, true)")
+_SET_USER = text(
+    "select set_config('app.user_id', :user_id, true),"
+    " set_config('app.request_id', :request_id, true),"
+    " set_config('app.client_ip', :client_ip, true)"
+)
 _ENTER_ORG = text("select sdr.enter_org(:org_id)")
 
 
@@ -70,7 +89,7 @@ async def member_transaction(
     na mesma transação. Levanta `NotAMemberError` se o usuário não for membro.
     """
     async with engine.begin() as conn:
-        await conn.execute(_SET_USER, {"user_id": str(user_id)})
+        await conn.execute(_SET_USER, {"user_id": str(user_id), **_request_context()})
         try:
             role = (await conn.execute(_ENTER_ORG, {"org_id": str(org_id)})).scalar_one()
         except DBAPIError as exc:

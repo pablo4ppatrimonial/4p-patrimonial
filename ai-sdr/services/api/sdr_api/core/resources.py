@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from sdr_api.core.auth import TokenVerifier
 from sdr_api.core.config import Settings
+from sdr_api.core.crypto import Keyring
 
 
 @dataclass
@@ -16,6 +17,8 @@ class Resources:
     redis: Redis
     http: httpx.AsyncClient
     verifier: TokenVerifier
+    # None quando SECRETS_MASTER_KEYS não está definida (só em dev/test).
+    keyring: Keyring | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "Resources":
@@ -32,7 +35,9 @@ class Resources:
             http=http,
             cache_seconds=settings.jwks_cache_seconds,
         )
-        return cls(engine=engine, redis=redis, http=http, verifier=verifier)
+        return cls(
+            engine=engine, redis=redis, http=http, verifier=verifier, keyring=settings.keyring()
+        )
 
     async def close(self) -> None:
         await self.http.aclose()

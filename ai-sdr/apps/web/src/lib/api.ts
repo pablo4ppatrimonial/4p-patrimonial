@@ -1,5 +1,6 @@
 import "server-only";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { createSupabaseServerClient } from "./supabase/server";
@@ -66,6 +67,10 @@ export async function apiFetch<T>(
   } = await supabase.auth.getSession();
   if (!session) redirect("/login");
 
+  // Repassa o IP de quem acessou o painel (a auditoria registra o IP). A API
+  // só aceita este cabeçalho vindo de proxies confiáveis (FORWARDED_ALLOW_IPS).
+  const forwardedFor = (await headers()).get("x-forwarded-for");
+
   let res: Response;
   try {
     res = await fetch(`${apiInternalUrl()}${path}`, {
@@ -73,6 +78,7 @@ export async function apiFetch<T>(
       cache: "no-store",
       headers: {
         Authorization: `Bearer ${session.access_token}`,
+        ...(forwardedFor ? { "X-Forwarded-For": forwardedFor } : {}),
         ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,

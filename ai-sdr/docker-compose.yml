@@ -35,6 +35,8 @@ services:
       # O emissor dos tokens continua sendo SUPABASE_AUTH_URL (127.0.0.1:54321);
       # só a busca das chaves públicas sai do contêiner pelo host.
       SUPABASE_JWKS_URL: http://host.docker.internal:54321/auth/v1/.well-known/jwks.json
+      # Aceita X-Forwarded-For só da rede interna do compose (onde está o web).
+      FORWARDED_ALLOW_IPS: 127.0.0.1,172.16.0.0/12
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["127.0.0.1:8000:8000"]
     depends_on:

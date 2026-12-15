@@ -14,7 +14,7 @@
 3. **Contexto por transação.** Antes de qualquer consulta de negócio a API chama `tenant_transaction(engine, org_id=..., user_id=...)` (`services/api/sdr_api/core/db.py`), que define `app.org_id` e `app.user_id` **só para aquela transação**. Uma conexão reaproveitada do pool não herda o contexto anterior (testado).
 4. **RLS forçado em todas as tabelas.** A política `tenant_isolation` só libera linhas com `org_id = sdr.current_org_id()`. Sem empresa ativa, nada aparece e nada é gravado (falha fechada).
 5. **Chaves estrangeiras compostas `(org_id, id)`.** Uma chamada da empresa A não consegue apontar para um lead da empresa B, nem um lead pode ter como responsável alguém que não é membro da empresa. Isso fecha a brecha das checagens de chave estrangeira, que no Postgres não passam pelo RLS.
-6. **Trilhas imutáveis.** `audit_logs` e `usage_ledger` aceitam só inserção.
+6. **Trilhas imutáveis.** `audit_logs` e `usage_ledger` aceitam só inserção. Desde a etapa 1.5, `audit_logs` é preenchida por **gatilhos** (`sdr.audit_row_change`) nas tabelas sensíveis, e `secrets` só aceita o envelope cifrado. Detalhes em [`seguranca.md`](seguranca.md).
 7. **Criação de empresa** só pela função `sdr.create_organization(nome, slug)`, que exige usuário autenticado e o torna `owner`.
 
 Exceções documentadas nas políticas: `organizations`, `memberships` e `profiles` (o usuário vê as próprias empresas e associações para escolher a empresa ativa), `plans` (catálogo de leitura) e `suppression_list` (o bloqueio global, `org_id` nulo, vale para todas as empresas e só é gravado pela equipe da plataforma).
