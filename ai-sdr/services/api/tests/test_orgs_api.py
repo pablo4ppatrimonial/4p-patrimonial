@@ -1,0 +1,275 @@
+"""Login, empresas, membros e convites pela API, de ponta a ponta.
+
+Usa o Supabase local de verdade: as contas são criadas no Supabase Auth
+(cadastro por e-mail e senha) e os tokens usados nas chamadas são os que ele
+emite. O banco é o Postgres local com as migrations aplicadas.
+
+Variáveis (ver docs/env.md):
+  DATABASE_URL, REDIS_URL, SUPABASE_AUTH_URL  -> como a API usa
+  SUPABASE_JWKS_URL (opcional)                -> se o JWKS não estiver em SUPABASE_AUTH_URL
+  SUPABASE_AUTH_API_URL (opcional)            -> onde fazer o cadastro (padrão: SUPABASE_AUTH_URL)
+  SUPABASE_ANON_KEY (opcional)                -> exigida quando o Auth é acessado pelo gateway
+  DATABASE_ADMIN_URL                          -> papel postgres, só para limpar as contas de teste
+"""
+
+import asyncio
+import os
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from sdr_api.core.config import Settings
+from sdr_api.main import create_app
+
+pytestmark = pytest.mark.integration
+
+
+@dataclass
+class Account:
+    id: str
+    email: str
+    token: str
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+
+class AccountFactory:
+    """Cria contas reais no Supabase Auth e as remove no fim do teste."""
+
+    def __init__(self, auth_api_url: str, anon_key: str | None) -> None:
+        self._url = auth_api_url
+        self._headers = {"apikey": anon_key} if anon_key else {}
+        self.created: list[str] = []
+
+    def __call__(self, name: str) -> Account:
+        email = f"{name}-{uuid.uuid4().hex[:10]}@example.com"
+        response = httpx.post(
+            f"{self._url}/signup",
+            json={"email": email, "password": f"Senha-{uuid.uuid4().hex}"},
+            headers=self._headers,
+            timeout=10,
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body.get("access_token"), "o Auth local precisa confirmar e-mails automaticamente"
+        self.created.append(body["user"]["id"])
+        return Account(id=body["user"]["id"], email=email, token=body["access_token"])
+
+
+async def _cleanup(admin_url: str, user_ids: list[str]) -> None:
+    engine = create_async_engine(
+        Settings(
+            database_url=admin_url, redis_url="redis://unused", supabase_auth_url="http://unused"
+        ).database_url
+    )
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "delete from sdr.organizations where id in "
+                "(select org_id from sdr.memberships where user_id = any(cast(:ids as uuid[])))"
+            ),
+            {"ids": user_ids},
+        )
+        await conn.execute(
+            text("delete from auth.users where id = any(cast(:ids as uuid[]))"), {"ids": user_ids}
+        )
+    await engine.dispose()
+
+
+@pytest.fixture
+def accounts(live_settings: Settings) -> Iterator[AccountFactory]:
+    admin_url = os.environ.get("DATABASE_ADMIN_URL")
+    if not admin_url:
+        pytest.skip("DATABASE_ADMIN_URL não definido")
+    factory = AccountFactory(
+        os.environ.get("SUPABASE_AUTH_API_URL") or live_settings.supabase_auth_url,
+        os.environ.get("SUPABASE_ANON_KEY"),
+    )
+    yield factory
+    if factory.created:
+        asyncio.run(_cleanup(admin_url, factory.created))
+
+
+@pytest.fixture
+def client(live_settings: Settings) -> Iterator[TestClient]:
+    with TestClient(create_app(live_settings)) as c:
+        yield c
+
+
+def _token_from(accept_url: str) -> str:
+    fragment = accept_url.split("#", 1)[1]
+    assert fragment.startswith("token=")
+    return fragment.removeprefix("token=")
+
+
+def test_sem_login_ou_com_token_invalido_recebe_401(client: TestClient) -> None:
+    assert client.get("/me").status_code == 401
+    bad = client.get("/me", headers={"Authorization": "Bearer abc.def.ghi"})
+    assert bad.status_code == 401
+    assert bad.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_fluxo_completo_de_empresa_convites_e_papeis(
+    client: TestClient, accounts: AccountFactory
+) -> None:
+    dona, convidado, estranho = accounts("dona"), accounts("convidado"), accounts("estranho")
+    slug = f"empresa-{uuid.uuid4().hex[:8]}"
+
+    # Cadastro → nenhuma empresa ainda
+    me = client.get("/me", headers=dona.headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == dona.email
+    assert me.json()["organizations"] == []
+
+    # Cria a empresa e vira owner
+    created = client.post(
+        "/orgs", json={"name": "Empresa Teste", "slug": slug}, headers=dona.headers
+    )
+    assert created.status_code == 201, created.text
+    org_id = created.json()["id"]
+    assert created.json()["role"] == "owner"
+    dup = client.post("/orgs", json={"name": "Outra", "slug": slug}, headers=estranho.headers)
+    assert dup.status_code == 409
+    # A dona também tem uma segunda empresa: listas de uma empresa não podem
+    # trazer as associações dela na outra.
+    second = client.post(
+        "/orgs", json={"name": "Segunda Empresa", "slug": f"{slug}-2"}, headers=dona.headers
+    )
+    assert second.status_code == 201
+    orgs = client.get("/me", headers=dona.headers).json()["organizations"]
+    assert sorted((o["id"], o["role"]) for o in orgs) == sorted(
+        [(org_id, "owner"), (second.json()["id"], "owner")]
+    )
+
+    # Quem não é membro não enxerga a empresa (404, sem revelar que existe)
+    for path in (f"/orgs/{org_id}", f"/orgs/{org_id}/members", f"/orgs/{org_id}/invitations"):
+        assert client.get(path, headers=estranho.headers).status_code == 404
+
+    # Convite
+    invite = client.post(
+        f"/orgs/{org_id}/invitations",
+        json={"email": convidado.email, "role": "seller"},
+        headers=dona.headers,
+    )
+    assert invite.status_code == 201, invite.text
+    token = _token_from(invite.json()["accept_url"])
+    assert "token" not in client.get(f"/orgs/{org_id}/invitations", headers=dona.headers).text
+    again = client.post(
+        f"/orgs/{org_id}/invitations",
+        json={"email": convidado.email, "role": "viewer"},
+        headers=dona.headers,
+    )
+    assert again.status_code == 409
+    as_owner = client.post(
+        f"/orgs/{org_id}/invitations",
+        json={"email": "x@example.com", "role": "owner"},
+        headers=dona.headers,
+    )
+    assert as_owner.status_code == 422
+
+    # Só o dono do e-mail aceita; o token vale uma vez
+    stolen = client.post("/invitations/accept", json={"token": token}, headers=estranho.headers)
+    assert stolen.status_code == 403
+    accepted = client.post("/invitations/accept", json={"token": token}, headers=convidado.headers)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json() == {"org_id": org_id, "role": "seller"}
+    reused = client.post("/invitations/accept", json={"token": token}, headers=convidado.headers)
+    assert reused.status_code == 404
+
+    # Membros (com e-mail vindo do Auth)
+    for viewer in (convidado, dona):
+        members = client.get(f"/orgs/{org_id}/members", headers=viewer.headers)
+        assert members.status_code == 200
+        assert sorted((m["email"], m["role"]) for m in members.json()) == sorted(
+            [(dona.email, "owner"), (convidado.email, "seller")]
+        )
+
+    # Seller não gerencia membros nem convites
+    assert (
+        client.post(
+            f"/orgs/{org_id}/invitations",
+            json={"email": "y@example.com", "role": "viewer"},
+            headers=convidado.headers,
+        ).status_code
+        == 403
+    )
+    assert client.get(f"/orgs/{org_id}/invitations", headers=convidado.headers).status_code == 403
+    assert (
+        client.patch(
+            f"/orgs/{org_id}/members/{dona.id}", json={"role": "viewer"}, headers=convidado.headers
+        ).status_code
+        == 403
+    )
+
+    # Owner promove a admin; admin não mexe com owner
+    promoted = client.patch(
+        f"/orgs/{org_id}/members/{convidado.id}", json={"role": "admin"}, headers=dona.headers
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["role"] == "admin"
+    assert (
+        client.patch(
+            f"/orgs/{org_id}/members/{convidado.id}",
+            json={"role": "owner"},
+            headers=convidado.headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(f"/orgs/{org_id}/members/{dona.id}", headers=convidado.headers).status_code
+        == 403
+    )
+
+    # Último owner não sai nem é rebaixado
+    demote = client.patch(
+        f"/orgs/{org_id}/members/{dona.id}", json={"role": "admin"}, headers=dona.headers
+    )
+    assert demote.status_code == 409
+    leave = client.delete(f"/orgs/{org_id}/members/{dona.id}", headers=dona.headers)
+    assert leave.status_code == 409
+
+    # Revogar convite pendente
+    pending = client.post(
+        f"/orgs/{org_id}/invitations",
+        json={"email": "pendente@example.com", "role": "viewer"},
+        headers=convidado.headers,  # admin também convida
+    )
+    assert pending.status_code == 201
+    inv_id = pending.json()["id"]
+    assert (
+        client.delete(f"/orgs/{org_id}/invitations/{inv_id}", headers=dona.headers).status_code
+        == 204
+    )
+    assert (
+        client.delete(f"/orgs/{org_id}/invitations/{inv_id}", headers=dona.headers).status_code
+        == 404
+    )
+
+    # Empresa do estranho: a dona não alcança membros de fora da própria empresa
+    other = client.post(
+        "/orgs", json={"name": "Empresa do Estranho", "slug": f"{slug}-x"}, headers=estranho.headers
+    )
+    assert other.status_code == 201
+    other_id = other.json()["id"]
+    assert client.get(f"/orgs/{other_id}/members", headers=dona.headers).status_code == 404
+    outsider = client.patch(
+        f"/orgs/{org_id}/members/{estranho.id}", json={"role": "viewer"}, headers=dona.headers
+    )
+    assert outsider.status_code == 404
+
+    # Membro sai por conta própria
+    assert (
+        client.delete(
+            f"/orgs/{org_id}/members/{convidado.id}", headers=convidado.headers
+        ).status_code
+        == 204
+    )
+    assert client.get(f"/orgs/{org_id}", headers=convidado.headers).status_code == 404

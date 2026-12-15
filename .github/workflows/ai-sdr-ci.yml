@@ -43,12 +43,17 @@ jobs:
         run: uv run pytest -m "not integration"
       - name: Supabase local (Postgres 17 + Auth) com as migrations e o seed
         env:
-          EXCLUDE: kong,mailpit,postgrest,studio,storage-api,imgproxy,postgres-meta,vector,logflare,supavisor,realtime,edge-runtime
-        run: supabase start -x "$EXCLUDE"
+          # kong fica ligado: é o gateway que publica o Auth em 127.0.0.1:54321/auth/v1.
+          EXCLUDE: mailpit,postgrest,studio,storage-api,imgproxy,postgres-meta,vector,logflare,supavisor,realtime,edge-runtime
+        run: |
+          supabase start -x "$EXCLUDE"
+          # Chave pública do Auth local, exigida pelo gateway no cadastro dos testes.
+          supabase status -o env | grep '^ANON_KEY=' | sed 's/^ANON_KEY=/SUPABASE_ANON_KEY=/' >> "$GITHUB_ENV"
       - name: Testes de RLS e isolamento (pgTAP)
         run: supabase test db
-      - name: Testes de integração (papel sdr_api, Postgres e Redis reais)
+      - name: Testes de integração (papel sdr_api, Postgres, Redis e Supabase Auth reais)
         env:
+          SUPABASE_AUTH_URL: http://127.0.0.1:54321/auth/v1
           DATABASE_URL: postgresql://sdr_api:sdr_api_local_dev@127.0.0.1:54322/postgres
           DATABASE_ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
           REDIS_URL: redis://127.0.0.1:6379/0

@@ -23,6 +23,27 @@ class Settings(BaseSettings):
     )
     health_check_timeout_seconds: float = 2.0
 
+    # Supabase Auth. O emissor dos tokens é a URL do Auth do projeto, por
+    # exemplo https://<ref>.supabase.co/auth/v1 (local: http://127.0.0.1:54321/auth/v1).
+    supabase_auth_url: str = Field(min_length=1)
+    # Onde buscar as chaves públicas que assinam os tokens. Padrão:
+    # <supabase_auth_url>/.well-known/jwks.json
+    supabase_jwks_url: str | None = None
+    jwks_cache_seconds: int = Field(default=600, ge=30)
+
+    # Endereço do painel web, usado para montar o link do convite.
+    app_public_url: str = "http://localhost:3000"
+    invite_ttl_hours: int = Field(default=168, ge=1, le=720)
+
+    @property
+    def jwks_url(self) -> str:
+        return self.supabase_jwks_url or f"{self.supabase_auth_url}/.well-known/jwks.json"
+
+    @field_validator("supabase_auth_url", "app_public_url")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:

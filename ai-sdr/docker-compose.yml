@@ -32,6 +32,9 @@ services:
       # Dentro do contêiner, "localhost" é o próprio contêiner: usamos o host.
       DATABASE_URL: ${DATABASE_URL_DOCKER:?defina DATABASE_URL_DOCKER no .env}
       REDIS_URL: redis://redis:6379/0
+      # O emissor dos tokens continua sendo SUPABASE_AUTH_URL (127.0.0.1:54321);
+      # só a busca das chaves públicas sai do contêiner pelo host.
+      SUPABASE_JWKS_URL: http://host.docker.internal:54321/auth/v1/.well-known/jwks.json
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["127.0.0.1:8000:8000"]
     depends_on:

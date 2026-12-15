@@ -19,7 +19,13 @@
 
 Exceções documentadas nas políticas: `organizations`, `memberships` e `profiles` (o usuário vê as próprias empresas e associações para escolher a empresa ativa), `plans` (catálogo de leitura) e `suppression_list` (o bloqueio global, `org_id` nulo, vale para todas as empresas e só é gravado pela equipe da plataforma).
 
-**Responsabilidade da API (Etapa 1.3):** só definir `app.org_id` depois de confirmar que o usuário é membro daquela empresa. O banco garante que uma empresa não acesse outra; a API garante que o usuário certo esteja na empresa certa.
+**Entrada na empresa (Etapa 1.3):** requisições de usuários nunca definem `app.org_id` diretamente. A API chama `sdr.enter_org(org_id)` (via `member_transaction` em `sdr_api/core/db.py`). Essa função confere, na mesma transação, se o usuário de `app.user_id` é membro da empresa. Só então define `app.org_id` e devolve o papel dele. Se ele não for membro ou a empresa não existir, a função dá o mesmo erro (`42501`), e a API responde 404. Assim a resposta não revela quais empresas existem. `tenant_transaction` (definir a empresa direto) fica só para processos do sistema.
+
+**Atenção ao consultar `memberships`:** o RLS também mostra ao usuário as próprias associações em **outras** empresas, porque ele precisa listá-las para escolher a empresa ativa. Toda consulta de membros da empresa ativa filtra `org_id = sdr.current_org_id()`.
+
+**Convites:** só o hash SHA-256 do token fica em `sdr.invitations`. O token aparece uma única vez, no link devolvido ao criar o convite. `sdr.accept_invitation(token)` roda como dono da função, porque o convidado ainda não é membro. Ela exige e-mail confirmado no Auth e igual ao do convite, recusa convite vencido, revogado ou já usado, e cria a associação com o papel do convite. Ninguém é convidado como `owner`: vira-se owner por promoção de outro owner.
+
+**Papéis:** owner e admin gerenciam membros e convites; só owner mexe em owners (`sdr_api/orgs/permissions.py`). O banco impede, com um gatilho, que a empresa fique sem nenhum owner (rebaixar ou remover o último dá erro `23514`, e a API responde 409).
 
 ## Checklist para criar uma tabela nova
 

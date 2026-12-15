@@ -1,10 +1,12 @@
-"""Conexões compartilhadas (Postgres e Redis), abertas no startup e fechadas no shutdown."""
+"""Conexões compartilhadas (Postgres, Redis e HTTP), abertas no startup e fechadas no shutdown."""
 
 from dataclasses import dataclass
 
+import httpx
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from sdr_api.core.auth import TokenVerifier
 from sdr_api.core.config import Settings
 
 
@@ -12,6 +14,8 @@ from sdr_api.core.config import Settings
 class Resources:
     engine: AsyncEngine
     redis: Redis
+    http: httpx.AsyncClient
+    verifier: TokenVerifier
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "Resources":
@@ -21,8 +25,16 @@ class Resources:
             socket_connect_timeout=settings.health_check_timeout_seconds,
             socket_timeout=settings.health_check_timeout_seconds,
         )
-        return cls(engine=engine, redis=redis)
+        http = httpx.AsyncClient(timeout=httpx.Timeout(5.0))
+        verifier = TokenVerifier(
+            jwks_url=settings.jwks_url,
+            issuer=settings.supabase_auth_url,
+            http=http,
+            cache_seconds=settings.jwks_cache_seconds,
+        )
+        return cls(engine=engine, redis=redis, http=http, verifier=verifier)
 
     async def close(self) -> None:
+        await self.http.aclose()
         await self.redis.aclose()
         await self.engine.dispose()

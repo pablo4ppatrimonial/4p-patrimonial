@@ -47,7 +47,8 @@ lint:
 test:             ## Testes unitários (sem dependências externas)
 	uv run pytest -m "not integration"
 
-test-integration: ## Testes que usam Postgres e Redis reais (rode db-up e up antes)
-	uv run --env-file .env pytest -m integration
+test-integration: ## Testes com Postgres, Redis e Supabase Auth reais (rode db-up e up antes)
+	$(SUPABASE) status -o env | grep '^ANON_KEY=' | sed 's/^ANON_KEY=/SUPABASE_ANON_KEY=/' > .env.test.local
+	uv run --env-file .env --env-file .env.test.local pytest -m integration
 
 check: lint test db-test

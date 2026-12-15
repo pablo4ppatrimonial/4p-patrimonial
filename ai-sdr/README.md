@@ -11,12 +11,12 @@ Plataforma SaaS de SDR com IA que liga para leads, conversa em português usando
 | Etapa | Situação |
 |---|---|
 | 1.1 Esqueleto, Docker, variáveis de ambiente, CI | ✅ concluída |
-| 1.2 Migrations + RLS + testes de isolamento | ✅ concluída, aguardando validação |
-| 1.3 Autenticação e multiempresa | próxima |
-| 1.4 Frontend navegável | — |
+| 1.2 Migrations + RLS + testes de isolamento | ✅ concluída |
+| 1.3 Autenticação e multiempresa | ✅ concluída, aguardando validação |
+| 1.4 Frontend navegável | próxima |
 | 1.5 Auditoria e criptografia de segredos | — |
 
-O que existe hoje: API FastAPI com `/health` (processo vivo) e `/health/ready` (consulta Postgres e Redis de verdade e responde 503 dizendo o que caiu), logs em JSON com `X-Request-ID`, normalização de telefones para E.164 (`packages/sdr_core`), uma página Next.js que mostra o status real do sistema e o **banco completo da plataforma** (30 tabelas no schema `sdr`) com isolamento entre empresas por RLS, provado por testes. **Ainda não há telas de produto, autenticação nem chamadas.**
+O que existe hoje: API FastAPI com `/health` (processo vivo) e `/health/ready` (consulta Postgres e Redis de verdade e responde 503 dizendo o que caiu), logs em JSON com `X-Request-ID`, normalização de telefones para E.164 (`packages/sdr_core`), uma página Next.js que mostra o status real do sistema e o **banco completo da plataforma** (31 tabelas no schema `sdr`) com isolamento entre empresas por RLS, provado por testes, e a **API de contas**: login pelo Supabase Auth (tokens conferidos pelas chaves públicas), criação de empresa, convites por link e papéis (owner, admin, manager, seller, viewer). As rotas estão em `/docs` com a API rodando. **Ainda não há telas de produto nem chamadas.**
 
 ## Estrutura
 

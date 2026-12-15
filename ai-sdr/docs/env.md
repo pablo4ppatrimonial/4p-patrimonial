@@ -16,6 +16,11 @@ Convenções:
 | `LOG_LEVEL` | não | não | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. Logs saem em JSON, uma linha por evento. |
 | `CORS_ALLOWED_ORIGINS` | não | não | `http://localhost:3000` | Origens do navegador autorizadas, separadas por vírgula. |
 | `HEALTH_CHECK_TIMEOUT_SECONDS` | não | não | `2` | Tempo máximo de cada verificação em `/health/ready`. |
+| `SUPABASE_AUTH_URL` | sim | não | — | URL do Supabase Auth, que também é o emissor (`iss`) dos tokens. Produção: `https://<ref>.supabase.co/auth/v1`. Local: `http://127.0.0.1:54321/auth/v1`. A API confere cada token com as chaves **públicas** (ES256/RS256) publicadas pelo Auth; nenhum segredo do Supabase fica na API. Projetos ainda com a chave simétrica antiga (HS256) precisam migrar para chaves assimétricas no painel do Supabase (Settings → JWT Keys). |
+| `SUPABASE_JWKS_URL` | não | não | `<SUPABASE_AUTH_URL>/.well-known/jwks.json` | Endereço alternativo para buscar as chaves públicas, quando a API não alcança o Auth pela URL do emissor (ex.: de dentro do Docker). |
+| `JWKS_CACHE_SECONDS` | não | não | `600` | Por quanto tempo as chaves públicas ficam em cache. Uma chave nova (rotação) é buscada na hora. |
+| `APP_PUBLIC_URL` | não | não | `http://localhost:3000` | Endereço do painel web. O link de convite é `<APP_PUBLIC_URL>/convites/aceitar#token=...`. |
+| `INVITE_TTL_HOURS` | não | não | `168` | Validade dos convites, em horas (1 a 720). |
 
 ## Frontend (`apps/web`)
 
@@ -28,6 +33,8 @@ Convenções:
 | Variável | Obrigatória | Segredo | Descrição |
 |---|---|---|---|
 | `DATABASE_ADMIN_URL` | só para `make test-integration` | sim | Conexão com o papel `postgres`, usada **apenas** pelos testes para criar e remover usuários de teste. A API nunca a lê. |
+| `SUPABASE_AUTH_API_URL` | não | não | Onde os testes fazem o cadastro das contas de teste. Padrão: `SUPABASE_AUTH_URL`. |
+| `SUPABASE_ANON_KEY` | quando o Auth é acessado pelo gateway (porta 54321) | não | Chave pública local (`supabase status`); o gateway a exige no cadastro. |
 
 ## Docker Compose (desenvolvimento)
 
@@ -41,7 +48,7 @@ Ainda **não** são lidas pelo código; entram nesta tabela quando forem impleme
 
 | Etapa | Variáveis |
 |---|---|
-| 1.3 Autenticação | `SUPABASE_URL`, `SUPABASE_JWT_SECRET` (ou JWKS), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
+| 1.4 Login no painel | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 | 1.5 Segredos | `SECRETS_MASTER_KEY` |
 | 2 Voz e telefonia | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `OPENAI_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` |
 | 5 Integrações | `META_APP_SECRET`, `META_VERIFY_TOKEN`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |

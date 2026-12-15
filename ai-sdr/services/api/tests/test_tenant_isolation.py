@@ -21,7 +21,9 @@ pytestmark = pytest.mark.integration
 
 
 def _asyncpg(url: str) -> str:
-    return Settings(database_url=url, redis_url="redis://unused").database_url
+    return Settings(
+        database_url=url, redis_url="redis://unused", supabase_auth_url="http://unused"
+    ).database_url
 
 
 @pytest.fixture
