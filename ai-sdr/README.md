@@ -5,6 +5,7 @@ Plataforma SaaS de SDR com IA que liga para leads, conversa em português usando
 - Arquitetura, comparativos, custos, banco de dados e plano por etapas: [`docs/00-arquitetura-e-plano.md`](docs/00-arquitetura-e-plano.md)
 - Variáveis de ambiente: [`docs/env.md`](docs/env.md)
 - Banco de dados e isolamento entre empresas: [`docs/database.md`](docs/database.md)
+- Painel web (login, rotas, permissões): [`docs/web.md`](docs/web.md)
 
 ## Status
 
@@ -12,11 +13,11 @@ Plataforma SaaS de SDR com IA que liga para leads, conversa em português usando
 |---|---|
 | 1.1 Esqueleto, Docker, variáveis de ambiente, CI | ✅ concluída |
 | 1.2 Migrations + RLS + testes de isolamento | ✅ concluída |
-| 1.3 Autenticação e multiempresa | ✅ concluída, aguardando validação |
-| 1.4 Frontend navegável | próxima |
-| 1.5 Auditoria e criptografia de segredos | — |
+| 1.3 Autenticação e multiempresa | ✅ concluída |
+| 1.4 Frontend navegável | ✅ concluída, aguardando validação |
+| 1.5 Auditoria e criptografia de segredos | próxima |
 
-O que existe hoje: API FastAPI com `/health` (processo vivo) e `/health/ready` (consulta Postgres e Redis de verdade e responde 503 dizendo o que caiu), logs em JSON com `X-Request-ID`, normalização de telefones para E.164 (`packages/sdr_core`), uma página Next.js que mostra o status real do sistema e o **banco completo da plataforma** (31 tabelas no schema `sdr`) com isolamento entre empresas por RLS, provado por testes, e a **API de contas**: login pelo Supabase Auth (tokens conferidos pelas chaves públicas), criação de empresa, convites por link e papéis (owner, admin, manager, seller, viewer). As rotas estão em `/docs` com a API rodando. **Ainda não há telas de produto nem chamadas.**
+O que existe hoje: API FastAPI com `/health` (processo vivo) e `/health/ready` (consulta Postgres e Redis de verdade e responde 503 dizendo o que caiu), logs em JSON com `X-Request-ID`, normalização de telefones para E.164 (`packages/sdr_core`), uma página Next.js que mostra o status real do sistema e o **banco completo da plataforma** (31 tabelas no schema `sdr`) com isolamento entre empresas por RLS, provado por testes, e a **API de contas**: login pelo Supabase Auth (tokens conferidos pelas chaves públicas), criação de empresa, convites por link e papéis (owner, admin, manager, seller, viewer). As rotas estão em `/docs` com a API rodando. E o **painel web**: cadastro e login, criação de empresa, troca entre empresas, gestão da equipe (convite por link, aceite, troca de papel, remoção) e as listas de leads, campanhas, ligações e agentes lidas da API, que hoje aparecem vazias. **Ainda não há agente de voz nem chamadas: isso é a Fase 2.**
 
 ## Estrutura
 
@@ -35,8 +36,10 @@ Pré-requisitos: Docker, [uv](https://docs.astral.sh/uv/), Node 22 com pnpm.
 
 ```bash
 cd ai-sdr
-make setup     # dependências + cria .env a partir do .env.example
+make setup     # dependências + cria .env e apps/web/.env.local a partir dos exemplos
 make db-up     # Supabase local: Postgres em 127.0.0.1:54322, Studio em http://localhost:54323
+# copie o ANON_KEY de `pnpm dlx supabase@3 status -o env` para SUPABASE_ANON_KEY
+# no .env e no apps/web/.env.local
 make up        # Redis + API (http://localhost:8000/docs) + web (http://localhost:3000)
 ```
 

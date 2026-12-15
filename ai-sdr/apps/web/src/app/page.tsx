@@ -1,22 +1,6 @@
-import { Suspense } from "react";
+import { redirect } from "next/navigation";
 
-import { SystemStatus, SystemStatusSkeleton } from "./system-status";
-
+// O proxy (src/proxy.ts) já manda "/" para /empresas ou /login conforme a sessão.
 export default function Home() {
-  return (
-    <main className="flex flex-1 items-center justify-center px-6 py-16">
-      <div className="w-full max-w-md">
-        <p className="text-xs font-medium uppercase tracking-[0.2em] text-indigo-400">AI SDR</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">Status do sistema</h1>
-        <p className="mt-2 text-sm text-zinc-400">
-          Fase 1 · Fundação. Consulta em tempo real das dependências da plataforma.
-        </p>
-        <section className="mt-8 rounded-2xl border border-white/10 bg-white/[0.02] px-5 py-2 shadow-2xl shadow-black/40">
-          <Suspense fallback={<SystemStatusSkeleton />}>
-            <SystemStatus />
-          </Suspense>
-        </section>
-      </div>
-    </main>
-  );
+  redirect("/login");
 }

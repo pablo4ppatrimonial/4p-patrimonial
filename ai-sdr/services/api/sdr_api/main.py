@@ -11,6 +11,7 @@ from sdr_api.core.config import Settings, get_settings
 from sdr_api.core.logging import configure_logging
 from sdr_api.core.middleware import RequestContextMiddleware
 from sdr_api.core.resources import Resources
+from sdr_api.operations.router import router as operations_router
 from sdr_api.orgs.router import router as orgs_router
 
 
@@ -44,4 +45,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(health.router)
     app.include_router(orgs_router)
+    app.include_router(operations_router)
     return app

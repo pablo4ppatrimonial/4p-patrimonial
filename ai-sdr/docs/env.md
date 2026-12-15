@@ -27,6 +27,9 @@ Convenções:
 | Variável | Obrigatória | Segredo | Padrão | Descrição |
 |---|---|---|---|---|
 | `API_INTERNAL_URL` | sim | não | — | URL da API vista pelo servidor Next.js (no Docker: `http://api:8000`). Só usada no servidor, nunca exposta ao navegador. |
+| `SUPABASE_URL` | sim | não | — | URL base do Supabase (sem `/auth/v1`). Produção: `https://<ref>.supabase.co`. Local: `http://127.0.0.1:54321` (no Docker: `http://host.docker.internal:54321`). Lida só no servidor: login, cadastro e renovação de sessão passam pelo Next, e o navegador nunca fala direto com o Supabase. |
+| `SUPABASE_ANON_KEY` | sim | não | — | Chave pública (anon/publishable) do projeto. Não dá acesso a dados: o schema `sdr` não é exposto pela API REST do Supabase e a API do produto confere cada token. **Nunca** use a `service_role` aqui. |
+| `APP_PUBLIC_URL` | não | não | `http://localhost:3000` | Endereço público do painel; usado no link de confirmação de e-mail (`/auth/confirm`). Precisa constar em *Auth → URL Configuration → Redirect URLs* no Supabase. |
 
 ## Testes de integração
 
@@ -41,6 +44,7 @@ Convenções:
 | Variável | Obrigatória | Descrição |
 |---|---|---|
 | `DATABASE_URL_DOCKER` | sim | Mesma base de `DATABASE_URL`, mas com o host `host.docker.internal`, para a API em contêiner alcançar o Supabase local. |
+| `SUPABASE_ANON_KEY` | sim | Repassada ao contêiner `web` (o `SUPABASE_URL` dele já aponta para `host.docker.internal`). |
 
 ## Previstas para as próximas etapas
 
@@ -48,7 +52,6 @@ Ainda **não** são lidas pelo código; entram nesta tabela quando forem impleme
 
 | Etapa | Variáveis |
 |---|---|
-| 1.4 Login no painel | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 | 1.5 Segredos | `SECRETS_MASTER_KEY` |
 | 2 Voz e telefonia | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `OPENAI_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` |
 | 5 Integrações | `META_APP_SECRET`, `META_VERIFY_TOKEN`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |

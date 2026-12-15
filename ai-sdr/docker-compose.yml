@@ -47,6 +47,11 @@ services:
       dockerfile: infra/docker/web.Dockerfile
     environment:
       API_INTERNAL_URL: http://api:8000
+      # O servidor Next fala com o Supabase Auth local pelo host.
+      SUPABASE_URL: http://host.docker.internal:54321
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?defina SUPABASE_ANON_KEY no .env (supabase status)}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3000}
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["127.0.0.1:3000:3000"]
     depends_on: [api]
 

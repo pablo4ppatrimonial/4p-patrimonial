@@ -1,5 +1,9 @@
 import "server-only";
 
+import { redirect } from "next/navigation";
+
+import { createSupabaseServerClient } from "./supabase/server";
+
 export type CheckStatus = { status: "ok" | "error"; error?: string | null };
 export type Readiness = { status: "ok" | "error"; checks: Record<string, CheckStatus> };
 
@@ -27,4 +31,60 @@ export async function fetchReadiness(timeoutMs = 3000): Promise<ReadinessResult>
   } catch (err) {
     return { reachable: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/** Erro devolvido pela API, com a mensagem pronta para mostrar ao usuário. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+function detailMessage(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return "Dados inválidos. Confira os campos e tente de novo.";
+  return `Erro inesperado da API (HTTP ${status})`;
+}
+
+/**
+ * Chamada à API em nome do usuário logado. O token vem da sessão do Supabase
+ * (cookie renovado pelo proxy). A API confere o token e o papel em cada chamada.
+ * Sem sessão, ou com sessão recusada pela API (401), manda para o login.
+ */
+export async function apiFetch<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) redirect("/login");
+
+  let res: Response;
+  try {
+    res = await fetch(`${apiInternalUrl()}${path}`, {
+      method: init.method ?? "GET",
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new ApiError(503, "Não foi possível falar com a API. Tente de novo em instantes.");
+  }
+
+  if (res.status === 401) redirect("/login");
+  if (res.status === 204) return undefined as T;
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, detailMessage(body, res.status));
+  return body as T;
 }

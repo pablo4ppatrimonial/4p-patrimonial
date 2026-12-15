@@ -1,0 +1,87 @@
+/** Formatos devolvidos pela API (services/api). */
+
+export type Role = "owner" | "admin" | "manager" | "seller" | "viewer";
+export type InvitableRole = Exclude<Role, "owner">;
+
+export const ROLE_LABELS: Record<Role, string> = {
+  owner: "Proprietário",
+  admin: "Administrador",
+  manager: "Gestor",
+  seller: "Vendedor",
+  viewer: "Leitura",
+};
+
+export const MEMBER_MANAGERS: readonly Role[] = ["owner", "admin"];
+
+export type Organization = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  role: Role;
+};
+
+export type Me = {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  organizations: Organization[];
+};
+
+export type Member = {
+  user_id: string;
+  email: string | null;
+  full_name: string | null;
+  role: Role;
+  created_at: string;
+};
+
+export type Invitation = {
+  id: string;
+  email: string;
+  role: InvitableRole;
+  expires_at: string;
+  created_at: string;
+  expired: boolean;
+};
+
+export type InvitationCreated = Invitation & { accept_url: string };
+
+export type Page<T> = { items: T[]; total: number };
+
+export type Lead = {
+  id: string;
+  full_name: string | null;
+  phone_e164: string;
+  source: string;
+  status: string;
+  score: number | null;
+  temperature: string | null;
+  attempts_count: number;
+  next_attempt_at: string | null;
+  created_at: string;
+};
+
+export type Campaign = { id: string; name: string; source: string; status: string; created_at: string };
+
+export type Call = {
+  id: string;
+  lead_id: string;
+  direction: string;
+  status: string;
+  started_at: string | null;
+  ended_at: string | null;
+  billable_seconds: number | null;
+  created_at: string;
+};
+
+export type Agent = { id: string; name: string; status: string; voice_mode: string; created_at: string };
+
+export type Summary = {
+  members: number;
+  pending_invitations: number | null;
+  leads: number;
+  campaigns: number;
+  calls: number;
+  agents: number;
+};

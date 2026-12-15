@@ -273,3 +273,58 @@ def test_fluxo_completo_de_empresa_convites_e_papeis(
         == 204
     )
     assert client.get(f"/orgs/{org_id}", headers=convidado.headers).status_code == 404
+
+
+async def _insert_lead(admin_url: str, org_id: str) -> None:
+    engine = create_async_engine(
+        Settings(
+            database_url=admin_url, redis_url="redis://unused", supabase_auth_url="http://unused"
+        ).database_url
+    )
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "insert into sdr.leads (org_id, phone_e164, source, full_name) "
+                "values (:org, '+5511987654321', 'manual', 'Lead de Teste')"
+            ),
+            {"org": org_id},
+        )
+    await engine.dispose()
+
+
+def test_listas_da_operacao_mostram_so_a_empresa_ativa(
+    client: TestClient, accounts: AccountFactory
+) -> None:
+    ana, bia = accounts("ana"), accounts("bia")
+    slug = f"op-{uuid.uuid4().hex[:8]}"
+    org_a = client.post(
+        "/orgs", json={"name": "Empresa A", "slug": f"{slug}-a"}, headers=ana.headers
+    )
+    org_b = client.post(
+        "/orgs", json={"name": "Empresa B", "slug": f"{slug}-b"}, headers=bia.headers
+    )
+    a_id, b_id = org_a.json()["id"], org_b.json()["id"]
+    asyncio.run(_insert_lead(os.environ["DATABASE_ADMIN_URL"], a_id))
+
+    leads_a = client.get(f"/orgs/{a_id}/leads", headers=ana.headers).json()
+    assert leads_a["total"] == 1
+    assert leads_a["items"][0]["full_name"] == "Lead de Teste"
+    assert client.get(f"/orgs/{b_id}/leads", headers=bia.headers).json() == {
+        "items": [],
+        "total": 0,
+    }
+    assert client.get(f"/orgs/{a_id}/leads", headers=bia.headers).status_code == 404
+    for kind in ("campaigns", "calls", "agents"):
+        page = client.get(f"/orgs/{a_id}/{kind}", headers=ana.headers)
+        assert page.status_code == 200
+        assert page.json() == {"items": [], "total": 0}
+
+    summary = client.get(f"/orgs/{a_id}/summary", headers=ana.headers).json()
+    assert summary == {
+        "members": 1,
+        "pending_invitations": 0,
+        "leads": 1,
+        "campaigns": 0,
+        "calls": 0,
+        "agents": 0,
+    }
