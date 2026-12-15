@@ -2,8 +2,10 @@
 
     python -m sdr_voice.dial +5511999999999
 
-Só disca para números em VOICE_TEST_ALLOWED_NUMBERS. O worker precisa estar rodando
-(`make voice-worker`): este comando cria o job, e o worker disca e conversa.
+Só disca para números em VOICE_TEST_ALLOWED_NUMBERS, dentro do horário permitido
+(dias úteis 09:00–20:00 e sábado 10:00–14:00 no fuso do DDD, sem feriados).
+O worker precisa estar rodando (`make voice-worker`): este comando cria o job,
+e o worker disca e conversa.
 Uma ligação atendida gera custo real na operadora e nos provedores de IA.
 """
 
@@ -15,12 +17,18 @@ import sys
 from livekit import api
 
 from sdr_voice.config import MissingSettingsError, VoiceSettings, get_settings
-from sdr_voice.dialing import DialNotAllowedError, authorize, build_dispatch_request
+from sdr_voice.dialing import (
+    DialNotAllowedError,
+    authorize,
+    build_dispatch_request,
+    ensure_compliant,
+)
 
 
 async def _dispatch(phone: str, settings: VoiceSettings) -> int:
     settings.require_dialing()
     target = authorize(phone, settings)
+    ensure_compliant(target)
     assert settings.livekit_api_secret is not None
     async with api.LiveKitAPI(
         settings.livekit_url,

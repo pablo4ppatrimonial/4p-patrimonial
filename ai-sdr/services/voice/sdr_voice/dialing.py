@@ -8,9 +8,12 @@ job criado por outro caminho não fure a trava.
 import json
 import secrets
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from livekit import api
 
+from sdr_core.compliance import DEFAULT_POLICY, CallFacts, Decision, evaluate
 from sdr_core.phone import InvalidPhoneError, normalize_phone
 from sdr_voice.config import VoiceSettings, mask_phone
 
@@ -55,6 +58,30 @@ def authorize(raw_phone: str, settings: VoiceSettings, call_ref: str | None = No
             "na Fase 2 só os telefones do time podem receber ligação"
         )
     return CallTarget(phone_e164=phone, call_ref=call_ref or secrets.token_hex(6))
+
+
+_BRASILIA = ZoneInfo("America/Sao_Paulo")
+
+
+def compliance_decision(target: CallTarget, now: datetime | None = None) -> Decision:
+    """Regras de compliance para a ligação de teste (sem lead: horário, feriado, país).
+
+    Ligações a leads reais também passarão por lista de bloqueio, base legal,
+    tentativas, assinatura e minutos (sdr_core.compliance), com fatos lidos do banco.
+    """
+    return evaluate(CallFacts(phone=target.phone_e164), DEFAULT_POLICY, now or datetime.now(UTC))
+
+
+def ensure_compliant(target: CallTarget, now: datetime | None = None) -> None:
+    """Levanta DialNotAllowedError com todos os motivos e o próximo horário possível."""
+    decision = compliance_decision(target, now)
+    if decision.allowed:
+        return
+    message = "; ".join(block.detail for block in decision.blocks)
+    if decision.next_allowed_at is not None:
+        local = decision.next_allowed_at.astimezone(_BRASILIA)
+        message += f" (próximo horário permitido: {local:%d/%m %H:%M}, horário de Brasília)"
+    raise DialNotAllowedError(message)
 
 
 def encode_metadata(target: CallTarget) -> str:

@@ -1,4 +1,6 @@
 import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -10,6 +12,7 @@ from sdr_voice.dialing import (
     build_sip_request,
     decode_metadata,
     encode_metadata,
+    ensure_compliant,
 )
 
 TEAM_PHONE = "+5511987654321"
@@ -98,3 +101,27 @@ def test_pedido_de_despacho_usa_o_nome_do_agente(settings):
     assert request.agent_name == "ai-sdr-voice"
     assert request.room == target.room_name
     assert decode_metadata(request.metadata, settings) == target
+
+
+# --- compliance da ligação de teste -------------------------------------------------
+
+SP = ZoneInfo("America/Sao_Paulo")
+
+
+def test_ligacao_de_teste_em_horario_permitido(settings):
+    target = authorize(TEAM_PHONE, settings)
+    ensure_compliant(target, datetime(2026, 12, 15, 10, 0, tzinfo=SP))
+
+
+def test_ligacao_de_teste_a_noite_e_bloqueada_com_proximo_horario(settings):
+    target = authorize(TEAM_PHONE, settings)
+    with pytest.raises(DialNotAllowedError) as info:
+        ensure_compliant(target, datetime(2026, 12, 15, 21, 30, tzinfo=SP))
+    assert "fora da janela" in str(info.value)
+    assert "16/12 09:00" in str(info.value)
+
+
+def test_ligacao_de_teste_em_feriado_e_bloqueada(settings):
+    target = authorize(TEAM_PHONE, settings)
+    with pytest.raises(DialNotAllowedError, match="Natal"):
+        ensure_compliant(target, datetime(2026, 12, 25, 10, 0, tzinfo=SP))

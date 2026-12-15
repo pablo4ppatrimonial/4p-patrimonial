@@ -31,7 +31,13 @@ from livekit.plugins import cartesia, deepgram, elevenlabs, silero
 
 from sdr_voice.claude_llm import VoiceClaudeLLM
 from sdr_voice.config import VoiceSettings, get_settings
-from sdr_voice.dialing import CallTarget, DialNotAllowedError, build_sip_request, decode_metadata
+from sdr_voice.dialing import (
+    CallTarget,
+    DialNotAllowedError,
+    build_sip_request,
+    decode_metadata,
+    ensure_compliant,
+)
 from sdr_voice.prompts import OPENING, TEST_INSTRUCTIONS
 
 logger = logging.getLogger("sdr_voice")
@@ -111,6 +117,8 @@ async def entrypoint(ctx: JobContext) -> None:
     settings = get_settings()
     try:
         target = decode_metadata(ctx.job.metadata, settings)
+        # Confere de novo na hora de discar: o job pode ter ficado na fila.
+        ensure_compliant(target)
     except DialNotAllowedError as exc:
         logger.error("ligação recusada antes de discar", extra={"motivo": str(exc)})
         ctx.shutdown(reason="dial-not-allowed")

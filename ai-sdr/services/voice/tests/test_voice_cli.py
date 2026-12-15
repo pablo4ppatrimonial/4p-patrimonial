@@ -1,6 +1,9 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import pytest
 
-from sdr_voice import dial, trunk
+from sdr_voice import dial, dialing, trunk
 from sdr_voice.config import VoiceSettings
 
 
@@ -60,3 +63,16 @@ def test_tronco_recusa_endereco_que_nao_e_host(address):
                 sip_trunk_password="p",
             )
         )
+
+
+def test_dial_fora_do_horario_nao_chama_o_livekit(monkeypatch, capsys):
+    night = datetime(2026, 12, 15, 22, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(dial, "get_settings", lambda: _settings())
+    monkeypatch.setattr(dial, "ensure_compliant", lambda t: dialing.ensure_compliant(t, night))
+
+    def explode(*args, **kwargs):
+        raise AssertionError("não deveria chamar o LiveKit")
+
+    monkeypatch.setattr(dial.api, "LiveKitAPI", explode)
+    assert dial.main(["+5511987654321"]) == 2
+    assert "fora da janela" in capsys.readouterr().err

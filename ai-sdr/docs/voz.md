@@ -13,6 +13,7 @@ celular ⇄ operadora (Twilio Elastic SIP) ⇄ LiveKit SIP ⇄ sala LiveKit ⇄ 
 ## Travas desta fase
 
 - **Só liga para números em `VOICE_TEST_ALLOWED_NUMBERS`.** Lista vazia = nenhuma ligação. A regra é conferida no comando que pede a ligação **e** no worker que disca. Um job criado por outro caminho, com número fora da lista, é recusado antes de discar (testado contra um servidor LiveKit real).
+- **Horário e feriados:** ligação de teste só em dias úteis 09:00–20:00 e sábado 10:00–14:00, no fuso do DDD, sem feriados nacionais (regras em `docs/compliance.md`). Conferido no comando e de novo no worker; fora do horário, a mensagem diz o próximo horário permitido.
 - **Abertura fixa** e não interrompível: o agente diz que é uma inteligência artificial e que é uma ligação de teste.
 - **Sem gravação.** `record=False`: áudio, transcrição e traces não vão para a gravação do LiveKit Cloud.
 - **Limites:** toque de até `VOICE_RINGING_TIMEOUT_SECONDS` (30 s) e ligação de até `VOICE_MAX_CALL_SECONDS` (5 min). Quando a pessoa desliga, a sala é apagada.
@@ -62,6 +63,7 @@ make voice-dial TO=+5511XXXXXXXXX     # em outro: pede a ligação
 |---|---|
 | `variáveis de ambiente ausentes: ...` | Falta configurar o que está listado. |
 | `... não está em VOICE_TEST_ALLOWED_NUMBERS` | O número não foi autorizado. É de propósito. |
+| `fora da janela de horário permitida` ou `feriado: ...` | Regra de horário (`docs/compliance.md`). A mensagem traz o próximo horário permitido. |
 | `erro do LiveKit ao discar` com `sip not connected` | O servidor LiveKit não tem o serviço SIP. O LiveKit Cloud já tem; num servidor próprio é preciso subir o `livekit/sip`. |
 | `ligação não completada` com `sip_status_code` 401/403 | Usuário e senha do tronco não conferem com a Credential List da Twilio. |
 | `ligação não completada` com 404/484 | Número de destino ou formato inválido para a operadora. |

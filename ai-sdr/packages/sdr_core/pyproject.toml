@@ -3,7 +3,7 @@ name = "sdr-core"
 version = "0.1.0"
 description = "Núcleo de domínio do AI SDR, sem I/O: telefones, SPIN, pontuação e regras de compliance"
 requires-python = ">=3.12"
-dependencies = ["phonenumbers>=8.13"]
+dependencies = ["phonenumbers>=8.13", "tzdata>=2024.1"]
 
 [build-system]
 requires = ["hatchling"]
