@@ -7,7 +7,8 @@ Fluxo de uma ligação de teste (etapa 2.1):
 2. O worker recebe o job, confere de novo a lista autorizada e disca pelo tronco SIP.
 3. Quando a pessoa atende, o agente fala a abertura fixa (identifica-se como IA) e
    conversa em cascata: Deepgram (fala para texto), Claude (resposta) e Cartesia ou
-   ElevenLabs (texto para fala).
+   ElevenLabs (texto para fala). Com VOICE_SPIN_SCRIPT_FILE, segue o roteiro SPIN e
+   registra a cobertura de cada etapa (sdr_voice.spin_agent).
 4. Quando a pessoa desliga, ou o limite de duração estoura, a sala é apagada.
 
 Rodar: `python -m livekit.agents start services/voice/sdr_voice/worker.py`
@@ -39,6 +40,7 @@ from sdr_voice.dialing import (
     ensure_compliant,
 )
 from sdr_voice.prompts import OPENING, TEST_INSTRUCTIONS
+from sdr_voice.spin_agent import SpinAgent, load_script, opening
 
 logger = logging.getLogger("sdr_voice")
 
@@ -102,8 +104,26 @@ def _log_turn(target: CallTarget, event: ConversationItemAddedEvent) -> None:
         )
 
 
+def build_agent(settings: VoiceSettings) -> tuple[Agent, str]:
+    """Agente da ligação e a abertura fixa. Com roteiro SPIN, usa o SpinAgent."""
+    if settings.voice_spin_script_file is None:
+        return Agent(instructions=TEST_INSTRUCTIONS), OPENING
+    assert settings.voice_company_name is not None
+    script = load_script(settings.voice_spin_script_file)
+    agent = SpinAgent(
+        script,
+        agent_name=settings.voice_agent_display_name,
+        company_name=settings.voice_company_name,
+    )
+    return agent, opening(settings.voice_agent_display_name, settings.voice_company_name)
+
+
 def prewarm(proc: JobProcess) -> None:
-    get_settings().require_worker()
+    settings = get_settings()
+    settings.require_worker()
+    if settings.voice_spin_script_file is not None:
+        # Roteiro inválido derruba o worker na partida, não no meio de uma ligação.
+        load_script(settings.voice_spin_script_file)
     # Telefonia chega em 8 kHz; o VAD reamostra. Carregar uma vez por processo
     # evita atraso no começo de cada ligação.
     proc.userdata["vad"] = silero.VAD.load()
@@ -127,6 +147,7 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.log_context_fields = {"call_ref": target.call_ref}
     await ctx.connect()
 
+    agent, opening_text = build_agent(settings)
     session = build_session(settings, vad=ctx.proc.userdata["vad"])
     session.on("conversation_item_added", lambda ev: _log_turn(target, ev))
 
@@ -139,6 +160,12 @@ async def entrypoint(ctx: JobContext) -> None:
                 "error": repr(ev.error) if ev.error else None,
             },
         )
+        if isinstance(agent, SpinAgent):
+            # Cobertura SPIN no formato de sdr.call_analyses.spin (gravada na Fase 3).
+            logger.info(
+                "cobertura spin",
+                extra={"call_ref": target.call_ref, "spin": agent.tracker.summary()},
+            )
 
     session.on("close", _on_close)
 
@@ -167,7 +194,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     logger.info("atendida", extra={"call_ref": target.call_ref})
     await session.start(
-        agent=Agent(instructions=TEST_INSTRUCTIONS),
+        agent=agent,
         room=ctx.room,
         room_options=room_io.RoomOptions(
             participant_identity=target.participant_identity,
@@ -177,4 +204,4 @@ async def entrypoint(ctx: JobContext) -> None:
         record=False,
     )
     # A identificação como IA é fixa e não pode ser interrompida.
-    session.say(OPENING, allow_interruptions=False)
+    session.say(opening_text, allow_interruptions=False)

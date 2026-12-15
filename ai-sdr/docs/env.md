@@ -72,6 +72,9 @@ Guia de configuração em `docs/voz.md`. Rode `make voice-check` para ver o que 
 | `ELEVEN_API_KEY` / `ELEVENLABS_VOICE_ID` | sim, se `elevenlabs` | chave **sim** | — | Texto para fala (ElevenLabs). |
 | `ELEVENLABS_MODEL` | não | não | `eleven_flash_v2_5` | Modelo da ElevenLabs. |
 | `VOICE_TURN_DETECTION` | não | não | `vad` | Como detectar o fim da fala: `vad` (Silero, local) ou `stt` (Deepgram). Será comparado no spike 2.2. |
+| `VOICE_SPIN_SCRIPT_FILE` | não | não | — | Caminho do JSON de um roteiro SPIN **publicado**, exportado de `GET /orgs/{org}/spin-scripts/{id}`. Sem ele, o worker usa o agente de teste. Ver `docs/spin.md`. |
+| `VOICE_COMPANY_NAME` | sim, com roteiro | não | — | Empresa em nome de quem o agente liga (aparece na abertura). |
+| `VOICE_AGENT_DISPLAY_NAME` | não | não | `a assistente virtual` | Como o agente se apresenta ("Aqui é ..., da empresa"). Ele sempre diz que é uma IA. |
 | `VOICE_RINGING_TIMEOUT_SECONDS` | não | não | `30` | Quanto tempo deixa tocar (10 a 80). |
 | `VOICE_MAX_CALL_SECONDS` | não | não | `300` | Duração máxima da ligação; o LiveKit desliga ao atingir (30 a 1800). |
 | `VOICE_AGENT_NAME` | não | não | `ai-sdr-voice` | Nome do agente no despacho explícito. |

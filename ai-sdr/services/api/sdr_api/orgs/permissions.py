@@ -18,6 +18,8 @@ InvitableRole = Literal["admin", "manager", "seller", "viewer"]
 
 ROLES: tuple[Role, ...] = ("owner", "admin", "manager", "seller", "viewer")
 MEMBER_MANAGERS: frozenset[str] = frozenset({"owner", "admin"})
+# Configuram a operação: roteiros, agentes, campanhas.
+OPERATION_MANAGERS: frozenset[str] = frozenset({"owner", "admin", "manager"})
 
 
 class PermissionDenied(Exception):

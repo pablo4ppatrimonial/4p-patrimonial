@@ -399,3 +399,95 @@ def test_acoes_sensiveis_aparecem_na_auditoria(
     # Quem não é owner/admin não vê; quem é de fora nem sabe que a empresa existe.
     assert client.get(f"/orgs/{org}/audit-logs", headers=convidado.headers).status_code == 403
     assert client.get(f"/orgs/{org}/audit-logs", headers=estranho.headers).status_code == 404
+
+
+def test_roteiros_spin_rascunho_publicacao_e_versoes(
+    client: TestClient, accounts: AccountFactory
+) -> None:
+    dona, vendedor, estranho = accounts("dona"), accounts("vendedor"), accounts("estranho")
+    org = client.post(
+        "/orgs",
+        json={"name": "Empresa Roteiro", "slug": f"rot-{uuid.uuid4().hex[:8]}"},
+        headers=dona.headers,
+    ).json()["id"]
+    invite = client.post(
+        f"/orgs/{org}/invitations",
+        json={"email": vendedor.email, "role": "seller"},
+        headers=dona.headers,
+    )
+    token = _token_from(invite.json()["accept_url"])
+    client.post("/invitations/accept", json={"token": token}, headers=vendedor.headers)
+    base = f"/orgs/{org}/spin-scripts"
+
+    template = client.get(f"{base}/template", headers=dona.headers)
+    assert template.status_code == 200
+    body = template.json()
+    assert body["company_context"] == ""  # o modelo não inventa dados da empresa
+    body["name"] = "Prospecção PME"
+    body["company_context"] = "Consultoria de gestão para pequenas empresas."
+
+    # Validação do conteúdo vem do núcleo (mensagem em português)
+    sem_objetivo = {**body, "stages": {**body["stages"], "problem": {"objectives": []}}}
+    bad = client.post(base, json=sem_objetivo, headers=dona.headers)
+    assert bad.status_code == 422
+    assert "problem" in bad.text.lower() or "problema" in bad.text.lower()
+
+    # Seller lê, mas não edita
+    assert client.post(base, json=body, headers=vendedor.headers).status_code == 403
+
+    created = client.post(base, json=body, headers=dona.headers)
+    assert created.status_code == 201, created.text
+    v1 = created.json()
+    assert (v1["version"], v1["is_published"]) == (1, False)
+    assert client.post(base, json=body, headers=dona.headers).status_code == 409
+
+    # Rascunho: edita; o nome não muda
+    body["company_context"] = "Contexto revisado da empresa."
+    edited = client.put(f"{base}/{v1['id']}", json=body, headers=dona.headers)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["company_context"] == "Contexto revisado da empresa."
+    renamed = client.put(f"{base}/{v1['id']}", json={**body, "name": "Outro"}, headers=dona.headers)
+    assert renamed.status_code == 422
+
+    # Publica; versão publicada é imutável e não se exclui
+    published = client.post(f"{base}/{v1['id']}/publish", headers=dona.headers)
+    assert published.status_code == 200 and published.json()["is_published"] is True
+    assert client.put(f"{base}/{v1['id']}", json=body, headers=dona.headers).status_code == 409
+    assert client.delete(f"{base}/{v1['id']}", headers=dona.headers).status_code == 409
+
+    # Nova versão a partir da publicada; publicar a v2 despublica a v1
+    v2 = client.post(f"{base}/{v1['id']}/versions", json=body, headers=dona.headers)
+    assert v2.status_code == 201, v2.text
+    v2_id = v2.json()["id"]
+    assert v2.json()["version"] == 2
+    assert client.post(f"{base}/{v2_id}/publish", headers=dona.headers).status_code == 200
+    detail = client.get(f"{base}/{v2_id}", headers=vendedor.headers).json()
+    assert [(v["version"], v["is_published"]) for v in detail["versions"]] == [
+        (2, True),
+        (1, False),
+    ]
+
+    # Rascunho v3 pode ser excluído
+    v3 = client.post(f"{base}/{v2_id}/versions", json=body, headers=dona.headers).json()
+    assert client.delete(f"{base}/{v3['id']}", headers=dona.headers).status_code == 204
+    assert client.get(f"{base}/{v3['id']}", headers=dona.headers).status_code == 404
+
+    listing = client.get(base, headers=vendedor.headers).json()
+    assert listing["can_edit"] is False
+    assert [(i["version"], i["is_published"]) for i in listing["items"]] == [
+        (2, True),
+        (1, False),
+    ]
+
+    # Fora da empresa: nada aparece
+    assert client.get(base, headers=estranho.headers).status_code == 404
+    assert client.get(f"{base}/{v2_id}", headers=estranho.headers).status_code == 404
+
+    # Auditoria registra a publicação
+    actions = [
+        i["action"]
+        for i in client.get(f"/orgs/{org}/audit-logs?limit=100", headers=dona.headers).json()[
+            "items"
+        ]
+    ]
+    assert "spin_scripts.insert" in actions and "spin_scripts.update" in actions

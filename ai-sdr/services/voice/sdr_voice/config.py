@@ -45,6 +45,16 @@ class VoiceSettings(BaseSettings):
     # Detecção de fim de turno: "vad" (Silero, local), "stt" (endpointing do Deepgram).
     voice_turn_detection: Literal["vad", "stt"] = "vad"
 
+    # Roteiro SPIN (etapa 2.4): JSON exportado de GET /orgs/{org}/spin-scripts/{id}.
+    # Sem arquivo, o worker usa o agente de teste da etapa 2.1.
+    voice_spin_script_file: str | None = None
+    # Como o agente se apresenta. Ele sempre diz que é uma inteligência artificial.
+    voice_agent_display_name: str = Field(
+        default="a assistente virtual", min_length=1, max_length=60
+    )
+    # Empresa em nome de quem o agente liga; obrigatória com roteiro.
+    voice_company_name: str | None = Field(default=None, max_length=120)
+
     # STT
     deepgram_api_key: SecretStr | None = None
     deepgram_model: str = "nova-3"
@@ -107,6 +117,8 @@ class VoiceSettings(BaseSettings):
         "sip_trunk_number",
         "sip_trunk_username",
         "sip_trunk_password",
+        "voice_spin_script_file",
+        "voice_company_name",
         mode="before",
     )
     @classmethod
@@ -148,6 +160,8 @@ class VoiceSettings(BaseSettings):
             names += ["cartesia_api_key", "cartesia_voice_id"]
         else:
             names += ["eleven_api_key", "elevenlabs_voice_id"]
+        if self.voice_spin_script_file is not None:
+            names.append("voice_company_name")
         missing = self._missing(names)
         if missing:
             raise MissingSettingsError(missing)

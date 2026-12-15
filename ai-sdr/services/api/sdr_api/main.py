@@ -14,6 +14,7 @@ from sdr_api.core.middleware import RequestContextMiddleware
 from sdr_api.core.resources import Resources
 from sdr_api.operations.router import router as operations_router
 from sdr_api.orgs.router import router as orgs_router
+from sdr_api.scripts.router import router as scripts_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -48,4 +49,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(orgs_router)
     app.include_router(operations_router)
     app.include_router(audit_router)
+    app.include_router(scripts_router)
     return app

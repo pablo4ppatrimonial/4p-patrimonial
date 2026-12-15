@@ -66,6 +66,7 @@ make voice-dial TO=+5511XXXXXXXXX     # em outro: pede a ligação
 | `fora da janela de horário permitida` ou `feriado: ...` | Regra de horário (`docs/compliance.md`). A mensagem traz o próximo horário permitido. |
 | `erro do LiveKit ao discar` com `sip not connected` | O servidor LiveKit não tem o serviço SIP. O LiveKit Cloud já tem; num servidor próprio é preciso subir o `livekit/sip`. |
 | `ligação não completada` com `sip_status_code` 401/403 | Usuário e senha do tronco não conferem com a Credential List da Twilio. |
+| `o roteiro em ... é um rascunho` / `roteiro inválido em ...` | `VOICE_SPIN_SCRIPT_FILE` aponta para um rascunho ou um arquivo inválido. Exporte a versão publicada (`docs/spin.md`). |
 | `ligação não completada` com 404/484 | Número de destino ou formato inválido para a operadora. |
 
 ## O que foi verificado sem conta paga

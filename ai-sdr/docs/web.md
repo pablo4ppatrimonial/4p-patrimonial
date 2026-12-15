@@ -29,6 +29,7 @@ Next.js 16 (App Router, Cache Components) em TypeScript e Tailwind. O painel **n
 | `/empresas` | empresas do usuário e criação de empresa (quem cria vira proprietário) |
 | `/o/{orgId}` | visão geral: contagens reais e primeiros passos |
 | `/o/{orgId}/leads`, `campanhas`, `ligacoes`, `agentes` | listas da API (até 100 itens, com o total). Vazias até as fases que as alimentam |
+| `/o/{orgId}/roteiros`, `roteiros/novo`, `roteiros/{id}` | roteiros SPIN: lista, criação, edição do rascunho, publicação e novas versões (ver `spin.md`). Proprietário, administrador e gestor editam; os demais só leem |
 | `/o/{orgId}/equipe` | membros, papéis, convites |
 | `/o/{orgId}/auditoria` | trilha de auditoria (só proprietário e administrador; ver `seguranca.md`) |
 | `/convites/aceitar#token=...` | aceite de convite |

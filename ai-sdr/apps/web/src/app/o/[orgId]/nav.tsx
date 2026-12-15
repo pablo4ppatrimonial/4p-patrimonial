@@ -11,6 +11,7 @@ const ITEMS = [
   { href: "/campanhas", label: "Campanhas" },
   { href: "/ligacoes", label: "Ligações" },
   { href: "/agentes", label: "Agentes de IA" },
+  { href: "/roteiros", label: "Roteiros SPIN" },
   { href: "/equipe", label: "Equipe" },
 ];
 // Só para owner e admin (a API também recusa os demais).
