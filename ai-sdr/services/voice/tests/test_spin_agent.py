@@ -5,6 +5,7 @@ import pytest
 from livekit.agents.llm import ToolError
 
 from sdr_core.spin import SpinScript, SpinTracker, example_script_dict
+from sdr_voice.call_flow import CallControl
 from sdr_voice.config import MissingSettingsError, VoiceSettings
 from sdr_voice.spin_agent import (
     TOOL_NAME,
@@ -15,6 +16,14 @@ from sdr_voice.spin_agent import (
     load_script,
     opening,
 )
+
+
+class FakeIO:
+    async def say(self, text: str) -> None: ...
+
+    def interrupt(self) -> None: ...
+
+    async def hang_up(self) -> None: ...
 
 
 def _script_dict() -> dict:
@@ -105,16 +114,27 @@ def test_esquema_da_ferramenta_lista_as_quatro_etapas() -> None:
 
 
 def test_agente_usa_o_roteiro_e_expoe_a_ferramenta() -> None:
-    agent = SpinAgent(SpinScript.from_dict(_script_dict()), agent_name="Lia", company_name="Acme")
+    agent = SpinAgent(
+        SpinScript.from_dict(_script_dict()),
+        agent_name="Lia",
+        company_name="Acme",
+        control=CallControl(FakeIO(), call_ref="abc123"),
+    )
     assert "Consultoria para pequenas empresas." in agent.instructions
     assert "inteligência artificial" in agent.instructions
     assert TOOL_NAME in agent.instructions
-    assert [tool.info.name for tool in agent.tools] == [TOOL_NAME]
+    assert [tool.info.name for tool in agent.tools] == [
+        TOOL_NAME,
+        "encerrar_ligacao",
+        "registrar_opt_out",
+    ]
+    assert "registrar_opt_out" in agent.instructions
 
 
 def test_abertura_identifica_ia_e_empresa() -> None:
     text = opening("Lia", "Acme")
     assert "inteligência artificial" in text and "Acme" in text and "Lia" in text
+    assert "transcrita" in text
 
 
 def test_roteiro_exige_nome_da_empresa(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,8 +160,13 @@ def test_roteiro_exige_nome_da_empresa(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_ferramenta_chega_ao_claude_no_formato_da_api() -> None:
     from livekit.agents import llm
 
-    agent = SpinAgent(SpinScript.from_dict(_script_dict()), agent_name="Lia", company_name="Acme")
-    [payload] = llm.ToolContext(agent.tools).parse_function_tools("anthropic", strict=True)
+    agent = SpinAgent(
+        SpinScript.from_dict(_script_dict()),
+        agent_name="Lia",
+        company_name="Acme",
+        control=CallControl(FakeIO(), call_ref="abc123"),
+    )
+    payload, *_ = llm.ToolContext(agent.tools).parse_function_tools("anthropic", strict=True)
     assert payload["name"] == TOOL_NAME
     assert payload["input_schema"] == TOOL_SCHEMA["parameters"]
     # Ferramenta "raw" não vai em modo strict: mínimo e tamanho máximo valem como dica.

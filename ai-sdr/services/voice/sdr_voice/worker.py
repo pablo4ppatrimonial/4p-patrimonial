@@ -17,19 +17,25 @@ LiveKit Cloud: `record=False`.
 """
 
 import logging
+from collections.abc import Callable
 
 from livekit import api
 from livekit.agents import (
-    Agent,
     AgentServer,
     AgentSession,
     JobContext,
     JobProcess,
     room_io,
 )
-from livekit.agents.voice.events import CloseEvent, ConversationItemAddedEvent
+from livekit.agents.voice.events import (
+    CloseEvent,
+    ConversationItemAddedEvent,
+    UserInputTranscribedEvent,
+    UserStateChangedEvent,
+)
 from livekit.plugins import cartesia, deepgram, elevenlabs, silero
 
+from sdr_voice.call_flow import CallAgent, CallControl, SilenceMonitor, silence_handler
 from sdr_voice.claude_llm import VoiceClaudeLLM
 from sdr_voice.config import VoiceSettings, get_settings
 from sdr_voice.dialing import (
@@ -39,7 +45,7 @@ from sdr_voice.dialing import (
     decode_metadata,
     ensure_compliant,
 )
-from sdr_voice.prompts import OPENING, TEST_INSTRUCTIONS
+from sdr_voice.prompts import OPENING, SILENCE_PROMPT, TEST_INSTRUCTIONS
 from sdr_voice.spin_agent import SpinAgent, load_script, opening
 
 logger = logging.getLogger("sdr_voice")
@@ -89,8 +95,36 @@ def build_session(settings: VoiceSettings, vad) -> AgentSession:
         ),
         tts=build_tts(settings),
         vad=vad,
-        turn_handling={"turn_detection": settings.voice_turn_detection},
+        turn_handling={
+            "turn_detection": settings.voice_turn_detection,
+            "interruption": {
+                "enabled": True,
+                "mode": settings.voice_interruption_mode,
+                "min_duration": settings.voice_interruption_min_seconds,
+            },
+        },
+        user_away_timeout=settings.voice_silence_seconds,
     )
+
+
+class LiveKitCallIO:
+    """Implementa call_flow.CallIO com a sessão e a sala do LiveKit."""
+
+    def __init__(self, ctx: JobContext) -> None:
+        self._ctx = ctx
+        self.session: AgentSession | None = None
+
+    async def say(self, text: str) -> None:
+        assert self.session is not None
+        await self.session.say(text, allow_interruptions=False).wait_for_playout()
+
+    def interrupt(self) -> None:
+        if self.session is not None:
+            self.session.interrupt(force=True)
+
+    async def hang_up(self) -> None:
+        # Apagar a sala derruba o participante SIP: a operadora encerra a chamada.
+        await self._ctx.delete_room()
 
 
 def _log_turn(target: CallTarget, event: ConversationItemAddedEvent) -> None:
@@ -104,18 +138,23 @@ def _log_turn(target: CallTarget, event: ConversationItemAddedEvent) -> None:
         )
 
 
-def build_agent(settings: VoiceSettings) -> tuple[Agent, str]:
+def build_agent(settings: VoiceSettings, control: CallControl) -> tuple[CallAgent, str]:
     """Agente da ligação e a abertura fixa. Com roteiro SPIN, usa o SpinAgent."""
     if settings.voice_spin_script_file is None:
-        return Agent(instructions=TEST_INSTRUCTIONS), OPENING
+        return CallAgent(instructions=TEST_INSTRUCTIONS, control=control), OPENING
     assert settings.voice_company_name is not None
     script = load_script(settings.voice_spin_script_file)
     agent = SpinAgent(
         script,
         agent_name=settings.voice_agent_display_name,
         company_name=settings.voice_company_name,
+        control=control,
     )
     return agent, opening(settings.voice_agent_display_name, settings.voice_company_name)
+
+
+def _on_user_state(ev: UserStateChangedEvent, handle: Callable[[str], None]) -> None:
+    handle(ev.new_state)
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -147,9 +186,28 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.log_context_fields = {"call_ref": target.call_ref}
     await ctx.connect()
 
-    agent, opening_text = build_agent(settings)
+    io = LiveKitCallIO(ctx)
+    control = CallControl(io, call_ref=target.call_ref)
+    agent, opening_text = build_agent(settings, control)
     session = build_session(settings, vad=ctx.proc.userdata["vad"])
+    io.session = session
     session.on("conversation_item_added", lambda ev: _log_turn(target, ev))
+
+    # Opt-out falado: o detector confere toda fala final, mesmo se o LLM não reagir.
+    def _on_transcript(ev: UserInputTranscribedEvent) -> None:
+        control.on_user_transcript(ev.transcript, is_final=ev.is_final)
+
+    session.on("user_input_transcribed", _on_transcript)
+
+    def _prompt_silence() -> None:
+        session.say(SILENCE_PROMPT, allow_interruptions=True)
+        # Volta a contar o silêncio depois do aviso; se continuar, encerra.
+        session.reset_away_timer()
+
+    on_state = silence_handler(
+        SilenceMonitor(settings.voice_silence_max_prompts), control, _prompt_silence
+    )
+    session.on("user_state_changed", lambda ev: _on_user_state(ev, on_state))
 
     def _on_close(ev: CloseEvent) -> None:
         logger.info(
@@ -157,6 +215,8 @@ async def entrypoint(ctx: JobContext) -> None:
             extra={
                 "call_ref": target.call_ref,
                 "reason": str(ev.reason),
+                "end_reason": control.end_reason or "lead_desligou",
+                "opt_out": control.opt_out_source is not None,
                 "error": repr(ev.error) if ev.error else None,
             },
         )

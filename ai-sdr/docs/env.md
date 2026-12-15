@@ -75,6 +75,10 @@ Guia de configuração em `docs/voz.md`. Rode `make voice-check` para ver o que 
 | `VOICE_SPIN_SCRIPT_FILE` | não | não | — | Caminho do JSON de um roteiro SPIN **publicado**, exportado de `GET /orgs/{org}/spin-scripts/{id}`. Sem ele, o worker usa o agente de teste. Ver `docs/spin.md`. |
 | `VOICE_COMPANY_NAME` | sim, com roteiro | não | — | Empresa em nome de quem o agente liga (aparece na abertura). |
 | `VOICE_AGENT_DISPLAY_NAME` | não | não | `a assistente virtual` | Como o agente se apresenta ("Aqui é ..., da empresa"). Ele sempre diz que é uma IA. |
+| `VOICE_SILENCE_SECONDS` | não | não | `8` | Segundos de silêncio (ninguém falando) até o agente perguntar se a pessoa ainda está ouvindo (3 a 30). |
+| `VOICE_SILENCE_MAX_PROMPTS` | não | não | `1` | Quantos avisos de silêncio antes de desligar (0 a 3; 0 = desliga no primeiro silêncio). |
+| `VOICE_INTERRUPTION_MODE` | não | não | `vad` | Como detectar que o lead falou por cima: `vad` (Silero, local) ou `adaptive` (modelo do LiveKit Cloud, ignora "uhum"). |
+| `VOICE_INTERRUPTION_MIN_SECONDS` | não | não | `0.5` | Fala mínima para contar como interrupção (0,2 a 2). |
 | `VOICE_RINGING_TIMEOUT_SECONDS` | não | não | `30` | Quanto tempo deixa tocar (10 a 80). |
 | `VOICE_MAX_CALL_SECONDS` | não | não | `300` | Duração máxima da ligação; o LiveKit desliga ao atingir (30 a 1800). |
 | `VOICE_AGENT_NAME` | não | não | `ai-sdr-voice` | Nome do agente no despacho explícito. |

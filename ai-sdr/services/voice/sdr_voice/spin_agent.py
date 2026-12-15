@@ -12,7 +12,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-from livekit.agents import Agent
 from livekit.agents.llm import ToolError, function_tool
 
 from sdr_core.spin import (
@@ -23,6 +22,8 @@ from sdr_core.spin import (
     SpinTracker,
     build_instructions,
 )
+from sdr_voice.call_flow import CallAgent, CallControl
+from sdr_voice.prompts import TRANSCRIPTION_NOTICE
 
 TOOL_NAME = "registrar_spin"
 
@@ -94,18 +95,26 @@ def handle_tool_call(tracker: SpinTracker, arguments: dict[str, Any]) -> str:
 
 
 def opening(agent_name: str, company_name: str) -> str:
-    """Abertura fixa (não passa pelo LLM): identifica a IA e a empresa.
+    """Abertura fixa (não passa pelo LLM): identifica a IA, a empresa e a transcrição.
 
     Enquanto só números do time recebem ligação, a abertura avisa que é um teste.
     """
     return (
         f"Olá! Aqui é {agent_name}, da {company_name}. Eu sou uma inteligência artificial, "
-        "e esta é uma ligação de teste do time. Você tem um minutinho?"
+        f"esta é uma ligação de teste do time e {TRANSCRIPTION_NOTICE}. "
+        "Você tem um minutinho?"
     )
 
 
-class SpinAgent(Agent):
-    def __init__(self, script: SpinScript, *, agent_name: str, company_name: str) -> None:
+class SpinAgent(CallAgent):
+    def __init__(
+        self,
+        script: SpinScript,
+        *,
+        agent_name: str,
+        company_name: str,
+        control: CallControl,
+    ) -> None:
         self.tracker = SpinTracker(script)
 
         @function_tool(raw_schema=TOOL_SCHEMA)
@@ -116,5 +125,6 @@ class SpinAgent(Agent):
             instructions=build_instructions(
                 script, agent_name=agent_name, company_name=company_name, tool_name=TOOL_NAME
             ),
-            tools=[registrar_spin],
+            control=control,
+            extra_tools=[registrar_spin],
         )

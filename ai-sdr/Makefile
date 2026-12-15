@@ -1,7 +1,7 @@
 # Atalhos de desenvolvimento do AI SDR. Requer: Docker, uv, pnpm (Node 22).
 SUPABASE := pnpm dlx supabase@3
 
-.PHONY: setup secrets-rotate voice-check voice-worker voice-dial voice-trunk db-up db-down db-status db-reset db-test up down logs api web lint test test-integration check
+.PHONY: setup secrets-rotate voice-check voice-worker voice-dial voice-trunk db-up db-down db-status db-reset db-test up down logs api web lint test test-conversation test-integration check
 
 setup:            ## Instala dependências Python e Node e cria o .env
 	uv sync
@@ -62,7 +62,10 @@ lint:
 	cd apps/web && pnpm lint && pnpm typecheck
 
 test:             ## Testes unitários (sem dependências externas)
-	uv run pytest -m "not integration"
+	uv run pytest -m "not integration and not conversation"
+
+test-conversation: ## Script de conversa contra o Claude real (exige ANTHROPIC_API_KEY no .env)
+	uv run --env-file .env pytest -m conversation -v
 
 test-integration: ## Testes com Postgres, Redis e Supabase Auth reais (rode db-up e up antes)
 	$(SUPABASE) status -o env | grep '^ANON_KEY=' | sed 's/^ANON_KEY=/SUPABASE_ANON_KEY=/' > .env.test.local

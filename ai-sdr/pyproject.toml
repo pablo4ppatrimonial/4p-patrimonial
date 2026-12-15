@@ -45,4 +45,5 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["services/api/tests", "services/voice/tests", "packages/sdr_core/tests"]
 markers = [
   "integration: exige Postgres e Redis reais (DATABASE_URL e REDIS_URL)",
+  "conversation: conversa com o Claude real (exige ANTHROPIC_API_KEY; custa centavos)",
 ]

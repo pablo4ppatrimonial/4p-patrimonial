@@ -1,13 +1,24 @@
-"""Textos do agente de teste da etapa 2.1.
+"""Textos fixos do agente (não passam pelo LLM).
 
-A abertura é fixa (não passa pelo LLM) e sempre diz que quem fala é uma inteligência
-artificial. Nas próximas etapas o roteiro SPIN e o texto de abertura por empresa
-substituem este agente, mas a identificação como IA continua obrigatória.
+A abertura sempre diz que quem fala é uma inteligência artificial e que a conversa é
+transcrita automaticamente (o STT transcreve em tempo real). Despedidas, confirmação
+de opt-out e o aviso de silêncio também são fixos: são momentos em que o texto não
+pode variar nem ser interrompido.
 """
+
+TRANSCRIPTION_NOTICE = "a conversa é transcrita automaticamente"
 
 OPENING = (
     "Olá! Aqui é o assistente de voz do AI SDR. Eu sou uma inteligência artificial, "
-    "e esta é uma ligação de teste do time. Você está me ouvindo bem?"
+    f"esta é uma ligação de teste do time e {TRANSCRIPTION_NOTICE}. "
+    "Você está me ouvindo bem?"
+)
+
+SILENCE_PROMPT = "Alô? Você ainda está me ouvindo?"
+SILENCE_GOODBYE = "Acho que a ligação caiu. Vou encerrar por aqui. Obrigado e até logo!"
+GOODBYE = "Obrigado pelo seu tempo. Até logo!"
+OPT_OUT_CONFIRMATION = (
+    "Entendido. Não vamos mais ligar para você. Desculpe o incômodo e tenha um bom dia."
 )
 
 TEST_INSTRUCTIONS = """\
@@ -21,6 +32,17 @@ Regras:
 - Nunca diga que é humano. Se perguntarem, confirme que é uma inteligência artificial.
 - Não use listas, marcadores, emojis nem formatação: tudo o que você escrever será falado.
 - Responda em no máximo duas frases.
-- Se a pessoa pedir para encerrar, despeça-se em uma frase.
 - Não peça dados pessoais, financeiros nem senhas.
+"""
+
+# Acrescentado às instruções de qualquer agente de ligação (ver call_flow.CallAgent).
+CALL_RULES = """\
+Controle da ligação:
+- Se a pessoa pedir para não receber mais ligações, ou para tirar o número dela, chame \
+a ferramenta registrar_opt_out na hora, sem insistir nem argumentar. Não escreva nada: \
+a ferramenta confirma e encerra.
+- Para encerrar a ligação (a conversa terminou, a pessoa não tem interesse, é engano ou \
+pediu para desligar), chame encerrar_ligacao com o motivo e uma despedida curta. Não \
+escreva a despedida fora da ferramenta.
+- Se for interrompido, pare, ouça e responda ao que a pessoa disse.
 """

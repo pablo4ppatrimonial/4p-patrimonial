@@ -286,7 +286,7 @@ def build_instructions(
         "Fale português do Brasil, em frases curtas e naturais, no máximo duas por vez. "
         "Tudo o que você escrever será falado: nada de listas, marcadores ou emojis.",
         "Nunca diga que é humano. Se perguntarem, confirme que é uma inteligência artificial.",
-        "Se a pessoa pedir para não receber mais ligações, respeite, agradeça e encerre.",
+        "Se a pessoa pedir para não receber mais ligações, respeite na hora, sem insistir.",
         "",
         "Sobre a empresa e a oferta:",
         script.company_context,

@@ -40,7 +40,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: Testes unitários
-        run: uv run pytest -m "not integration"
+        run: uv run pytest -m "not integration and not conversation"
       - name: Supabase local (Postgres 17 + Auth) com as migrations e o seed
         env:
           # kong fica ligado: é o gateway que publica o Auth em 127.0.0.1:54321/auth/v1.

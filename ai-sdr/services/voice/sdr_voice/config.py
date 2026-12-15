@@ -42,6 +42,16 @@ class VoiceSettings(BaseSettings):
     voice_ringing_timeout_seconds: int = Field(default=30, ge=10, le=80)
     voice_max_call_seconds: int = Field(default=300, ge=30, le=1800)
 
+    # Silêncio: após N segundos sem ninguém falar, o agente pergunta se a pessoa ainda
+    # está ouvindo; depois de VOICE_SILENCE_MAX_PROMPTS avisos sem resposta, desliga.
+    voice_silence_seconds: float = Field(default=8.0, ge=3, le=30)
+    voice_silence_max_prompts: int = Field(default=1, ge=0, le=3)
+
+    # Interrupção (barge-in): "vad" detecta fala local (Silero); "adaptive" usa o modelo
+    # do LiveKit Cloud que ignora "uhum" e ruídos. Fala mínima para contar como interrupção.
+    voice_interruption_mode: Literal["vad", "adaptive"] = "vad"
+    voice_interruption_min_seconds: float = Field(default=0.5, ge=0.2, le=2.0)
+
     # Detecção de fim de turno: "vad" (Silero, local), "stt" (endpointing do Deepgram).
     voice_turn_detection: Literal["vad", "stt"] = "vad"
 
