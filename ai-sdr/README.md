@@ -7,6 +7,7 @@ Plataforma SaaS de SDR com IA que liga para leads, conversa em português usando
 - Banco de dados e isolamento entre empresas: [`docs/database.md`](docs/database.md)
 - Painel web (login, rotas, permissões): [`docs/web.md`](docs/web.md)
 - Segurança (auditoria, segredos cifrados, rotação de chave, logs): [`docs/seguranca.md`](docs/seguranca.md)
+- Fase 2, comparativo de provedores de voz e telefonia (custo e latência): [`docs/fase2-provedores-voz.md`](docs/fase2-provedores-voz.md)
 
 ## Status
 
@@ -17,7 +18,7 @@ Plataforma SaaS de SDR com IA que liga para leads, conversa em português usando
 | 1.3 Autenticação e multiempresa | ✅ concluída |
 | 1.4 Frontend navegável | ✅ concluída |
 | 1.5 Auditoria e criptografia de segredos | ✅ concluída, aguardando validação |
-| Fase 2 Voz e telefonia | próxima |
+| Fase 2 Voz e telefonia | comparativo de provedores pronto, aguardando escolha |
 
 O que existe hoje: API FastAPI com `/health` (processo vivo) e `/health/ready` (consulta Postgres e Redis de verdade e responde 503 dizendo o que caiu), logs em JSON com `X-Request-ID`, normalização de telefones para E.164 (`packages/sdr_core`), uma página Next.js que mostra o status real do sistema e o **banco completo da plataforma** (31 tabelas no schema `sdr`) com isolamento entre empresas por RLS, provado por testes, e a **API de contas**: login pelo Supabase Auth (tokens conferidos pelas chaves públicas), criação de empresa, convites por link e papéis (owner, admin, manager, seller, viewer). As rotas estão em `/docs` com a API rodando. E o **painel web**: cadastro e login, criação de empresa, troca entre empresas, gestão da equipe (convite por link, aceite, troca de papel, remoção) e as listas de leads, campanhas, ligações e agentes lidas da API, que hoje aparecem vazias. Toda ação sensível fica numa **trilha de auditoria** gravada pelo próprio banco (página Auditoria), e as credenciais de terceiros são guardadas **cifradas** (AES-256-GCM com chave mestra fora do banco e rotação). **Ainda não há agente de voz nem chamadas: isso é a Fase 2.**
 

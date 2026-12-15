@@ -127,6 +127,8 @@ Por que a nota é calculada em código: é **auditável e explicável** (“60 p
 
 ## 3. Comparativo: telefonia e agentes de voz
 
+> **Atualização (15/dez/2026):** os preços desta seção foram verificados e recalculados em [`fase2-provedores-voz.md`](fase2-provedores-voz.md). Os valores abaixo ficam como registro da análise inicial.
+
 ### 3.1 Plataformas de agente de voz
 
 | Critério | **Retell AI** | **Vapi** | **LiveKit Agents (self-hosted)** | **Pipecat (self-hosted)** | **OpenAI Realtime direto (via Twilio Media Streams)** |
@@ -195,6 +197,8 @@ Por que a nota é calculada em código: é **auditável e explicável** (“60 p
 ---
 
 ## 5. Estimativa de custo por minuto
+
+> **Atualização (15/dez/2026):** os preços desta seção foram verificados e recalculados em [`fase2-provedores-voz.md`](fase2-provedores-voz.md). Os valores abaixo ficam como registro da análise inicial.
 
 Valores em US$ por **minuto de conversa atendida**, mercado público de dez/2026, sem impostos nem descontos por volume. **[verificar todos]**
 
