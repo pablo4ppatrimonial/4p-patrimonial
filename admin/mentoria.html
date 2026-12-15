@@ -187,8 +187,10 @@ tbody td{padding:11px 14px;font-size:13px;color:var(--text);vertical-align:middl
   <div class="login-box">
     <div class="login-logo">4P</div>
     <div class="login-sub">Mentoria — Painel Admin</div>
-    <label for="login-password">Senha de acesso</label>
-    <input type="password" id="login-password" placeholder="••••••••••" onkeydown="if(event.key==='Enter')doLogin()"/>
+    <label for="login-email">E-mail</label>
+    <input type="email" id="login-email" placeholder="admin@exemplo.com" autocomplete="username"/>
+    <label for="login-password">Senha</label>
+    <input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••••" onkeydown="if(event.key==='Enter')doLogin()"/>
     <button class="btn-login" id="login-btn" onclick="doLogin()">Entrar</button>
     <div id="login-error"></div>
     <div id="login-lockout">Acesso bloqueado. Tente novamente em <strong id="lockout-timer"></strong></div>
@@ -533,12 +535,11 @@ tbody td{padding:11px 14px;font-size:13px;color:var(--text);vertical-align:middl
 <script>
 // ── CONFIG ──
 const SUPABASE_URL = 'https://vfmtntdaohuwitajxyqc.supabase.co';
-const SERVICE_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmbXRudGRhb2h1d2l0YWp4eXFjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3Njc4ODI5OSwiZXhwIjoyMDkyMzY0Mjk5fQ.uMarVb3dj3MQ0GSsMZArlARUrF6m2I-4aDUe_Kz3lv8';
-const ADMIN_PASS   = '4P@admin2025';
+const ANON_KEY     = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmbXRudGRhb2h1d2l0YWp4eXFjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODgyOTksImV4cCI6MjA5MjM2NDI5OX0.ZM5IcM2OhVL5koj68xqP22reVFQ4ZVOR9rJ9ovxeYVI';
 
-const sb = supabase.createClient(SUPABASE_URL, SERVICE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false }
-});
+// Chave pública: o que o admin pode fazer é decidido pelo banco (RLS +
+// tabela admin_users), nunca por uma chave secreta no navegador.
+const sb = supabase.createClient(SUPABASE_URL, ANON_KEY);
 
 // ── LOGIN ──
 const MAX_ATTEMPTS = 5, LOCKOUT_MS = 15*60*1000;
@@ -570,27 +571,68 @@ function startLockTimer() {
 }
 if(isLocked()) startLockTimer();
 
-function doLogin() {
+function showAdminPanel() {
+  document.getElementById('login-screen').style.display='none';
+  document.getElementById('admin-panel').style.display='block';
+  initAdmin();
+}
+
+async function sessionIsAdmin() {
+  const { data, error } = await sb.rpc('is_admin');
+  if (error) throw error;
+  return data === true;
+}
+
+async function doLogin() {
   if(isLocked()){startLockTimer();return;}
+  const email = document.getElementById('login-email').value.trim().toLowerCase();
   const pw = document.getElementById('login-password').value;
   const errEl = document.getElementById('login-error');
-  if(pw === ADMIN_PASS){
-    clearLock(); clearInterval(lockTimer);
-    document.getElementById('login-screen').style.display='none';
-    document.getElementById('admin-panel').style.display='block';
-    initAdmin();
-  } else {
+  const btn = document.getElementById('login-btn');
+  if(!email || !pw){ errEl.textContent='Informe e-mail e senha.'; errEl.style.display='block'; return; }
+
+  btn.disabled = true; errEl.style.display='none';
+  try {
+    const { error } = await sb.auth.signInWithPassword({ email, password: pw });
+    if(!error){
+      if(await sessionIsAdmin()){
+        clearLock(); clearInterval(lockTimer);
+        document.getElementById('login-password').value='';
+        showAdminPanel();
+        return;
+      }
+      await sb.auth.signOut();
+      errEl.textContent='Esta conta não tem permissão de administrador.';
+      errEl.style.display='block';
+      return;
+    }
     recordFail();
     document.getElementById('login-password').value='';
     if(isLocked()){ startLockTimer(); } else {
       const rem = MAX_ATTEMPTS - getLS().att;
-      errEl.textContent=`Senha incorreta. ${rem} tentativa${rem!==1?'s':''} restante${rem!==1?'s':''}.`;
+      errEl.textContent=`E-mail ou senha incorretos. ${rem} tentativa${rem!==1?'s':''} restante${rem!==1?'s':''}.`;
       errEl.style.display='block';
     }
+  } catch(e) {
+    errEl.textContent='Erro ao entrar: ' + (e.message || e);
+    errEl.style.display='block';
+  } finally {
+    if(!isLocked()) btn.disabled = false;
   }
 }
 
-function logout() { document.getElementById('admin-panel').style.display='none'; document.getElementById('login-screen').style.display='flex'; }
+// Reabre o painel se já houver uma sessão de admin neste navegador.
+sb.auth.getSession().then(async ({ data }) => {
+  if(!data.session) return;
+  try { if(await sessionIsAdmin()) showAdminPanel(); }
+  catch(e) { console.error('Falha ao verificar sessão de admin', e); }
+});
+
+async function logout() {
+  await sb.auth.signOut();
+  document.getElementById('admin-panel').style.display='none';
+  document.getElementById('login-screen').style.display='flex';
+}
 
 // ── NAVIGATION ──
 let currentSection = 'mapa';

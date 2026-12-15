@@ -621,7 +621,9 @@
   <div class="login-box">
     <div class="login-logo">4P PATRIMONIAL</div>
     <div class="login-sub">Painel Administrativo</div>
-    <label>Senha master</label>
+    <label>E-mail</label>
+    <input type="email" id="login-email" placeholder="admin@exemplo.com" autocomplete="username" />
+    <label>Senha</label>
     <input type="password" id="login-password" placeholder="••••••••••••" autocomplete="current-password" />
     <button class="btn-login" id="login-btn" onclick="doLogin()">Entrar</button>
     <div id="login-error">Senha incorreta. Tente novamente.</div>
@@ -1403,13 +1405,24 @@
 <script>
   // ── CONFIG ──
   const SUPABASE_URL  = 'https://vfmtntdaohuwitajxyqc.supabase.co';
-  const SERVICE_KEY   = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmbXRudGRhb2h1d2l0YWp4eXFjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3Njc4ODI5OSwiZXhwIjoyMDkyMzY0Mjk5fQ.uMarVb3dj3MQ0GSsMZArlARUrF6m2I-4aDUe_Kz3lv8';
-  const ADMIN_PASS    = '4P@admin2025';
+  const ANON_KEY      = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmbXRudGRhb2h1d2l0YWp4eXFjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODgyOTksImV4cCI6MjA5MjM2NDI5OX0.ZM5IcM2OhVL5koj68xqP22reVFQ4ZVOR9rJ9ovxeYVI';
   const PLAN_PRICES   = { lowticket: 97, mentoria: 5000, premium: 497, vip: 997, trial: 0 };
 
-  const sb = supabase.createClient(SUPABASE_URL, SERVICE_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
+  // Chave pública: o que o admin pode fazer é decidido pelo banco (RLS +
+  // tabela admin_users), nunca por uma chave secreta no navegador.
+  const sb = supabase.createClient(SUPABASE_URL, ANON_KEY);
+
+  // Operações de Auth (criar usuário, link de acesso, bloquear) rodam na
+  // Edge Function admin-users, que verifica se a sessão é de um admin.
+  async function callAdmin(action, payload) {
+    const { data, error } = await sb.functions.invoke('admin-users', { body: { action, ...payload } });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await error.context.json()).error || msg; } catch (_) {}
+      return { data: null, error: { message: msg } };
+    }
+    return { data, error: null };
+  }
 
   let allAlunos = [];
   let recentData = [];
@@ -1475,20 +1488,50 @@
   // Verifica lockout ao carregar a página
   if (isLockedOut()) startLockoutTimer();
 
-  function doLogin() {
+  function showAdminPanel() {
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('admin-panel').style.display = 'block';
+    loadDashboard();
+    loadAlunos();
+    loadAulas();
+  }
+
+  async function sessionIsAdmin() {
+    const { data, error } = await sb.rpc('is_admin');
+    if (error) throw error;
+    return data === true;
+  }
+
+  async function doLogin() {
     const errEl = document.getElementById('login-error');
+    const btn   = document.getElementById('login-btn');
     if (isLockedOut()) { startLockoutTimer(); return; }
 
-    const pw = document.getElementById('login-password').value;
-    if (pw === ADMIN_PASS) {
-      clearLockout();
-      clearInterval(lockTimerInterval);
-      document.getElementById('login-screen').style.display = 'none';
-      document.getElementById('admin-panel').style.display = 'block';
-      loadDashboard();
-      loadAlunos();
-      loadAulas();
-    } else {
+    const email = document.getElementById('login-email').value.trim().toLowerCase();
+    const pw    = document.getElementById('login-password').value;
+    if (!email || !pw) {
+      errEl.textContent = 'Informe e-mail e senha.';
+      errEl.style.display = 'block';
+      return;
+    }
+
+    btn.disabled = true;
+    errEl.style.display = 'none';
+    try {
+      const { error } = await sb.auth.signInWithPassword({ email, password: pw });
+      if (!error) {
+        if (await sessionIsAdmin()) {
+          clearLockout();
+          clearInterval(lockTimerInterval);
+          document.getElementById('login-password').value = '';
+          showAdminPanel();
+          return;
+        }
+        await sb.auth.signOut();
+        errEl.textContent = 'Esta conta não tem permissão de administrador.';
+        errEl.style.display = 'block';
+        return;
+      }
       recordFailure();
       document.getElementById('login-password').value = '';
       if (isLockedOut()) {
@@ -1496,9 +1539,14 @@
       } else {
         const { attempts } = getLoginState();
         const remaining = MAX_ATTEMPTS - attempts;
-        errEl.textContent = `Senha incorreta. ${remaining} tentativa${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}.`;
+        errEl.textContent = `E-mail ou senha incorretos. ${remaining} tentativa${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}.`;
         errEl.style.display = 'block';
       }
+    } catch (e) {
+      errEl.textContent = 'Erro ao entrar: ' + (e.message || e);
+      errEl.style.display = 'block';
+    } finally {
+      if (!isLockedOut()) btn.disabled = false;
     }
   }
 
@@ -1506,7 +1554,18 @@
     if (e.key === 'Enter') doLogin();
   });
 
-  function doLogout() {
+  // Reabre o painel se já houver uma sessão de admin neste navegador.
+  sb.auth.getSession().then(async ({ data }) => {
+    if (!data.session) return;
+    try {
+      if (await sessionIsAdmin()) showAdminPanel();
+    } catch (e) {
+      console.error('Falha ao verificar sessão de admin', e);
+    }
+  });
+
+  async function doLogout() {
+    await sb.auth.signOut();
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('admin-panel').style.display = 'none';
     document.getElementById('login-password').value = '';
@@ -1778,8 +1837,8 @@
           if (pe) { toast('Erro ao atualizar perfil: ' + pe.message, 'error'); return; }
 
           const { error: ae } = block
-            ? await sb.auth.admin.updateUserById(userId, { ban_duration: '876600h' })
-            : await sb.auth.admin.updateUserById(userId, { ban_duration: 'none' });
+            ? await callAdmin('set_banned', { user_id: userId, banned: true })
+            : await callAdmin('set_banned', { user_id: userId, banned: false });
           if (ae) { toast('Erro no Auth: ' + ae.message, 'error'); return; }
 
           toast(`Acesso de ${name} ${block ? 'bloqueado' : 'liberado'} com sucesso.`, block ? 'error' : 'success');
@@ -1867,13 +1926,9 @@
       if (existingProfile) {
         userId = existingProfile.id;
       } else {
-        const { data: created, error: ce } = await sb.auth.admin.createUser({
-          email,
-          email_confirm: true,
-          user_metadata: { nome }
-        });
+        const { data: created, error: ce } = await callAdmin('create_user', { email, nome });
         if (ce) { toast('Erro ao criar usuário: ' + ce.message, 'error'); return; }
-        userId = created.user.id;
+        userId = created.user_id;
       }
 
       // Upsert profile with correct column names
@@ -1892,18 +1947,14 @@
       if (pe) { toast('Erro ao salvar perfil: ' + pe.message, 'error'); return; }
 
       // Magic link
-      const { data: link, error: mle } = await sb.auth.admin.generateLink({
-        type: 'magiclink',
-        email,
-        options: { redirectTo: 'https://4p-patrimonial.vercel.app/plataforma' }
-      });
+      const { data: link, error: mle } = await callAdmin('magic_link', { email, redirect_path: '/plataforma' });
       if (mle) { toast('Usuário criado, mas erro no magic link: ' + mle.message, 'error'); return; }
 
       result.innerHTML = `
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px;">
           <div style="color:var(--success);font-weight:600;margin-bottom:6px;">✅ Acesso liberado com sucesso!</div>
           <div style="color:var(--text-muted);font-size:12px;">Magic link gerado para <strong style="color:var(--text)">${email}</strong></div>
-          ${link?.properties?.action_link ? `<div style="margin-top:10px;word-break:break-all;font-size:11px;color:var(--gold-dim)">${link.properties.action_link}</div>` : ''}
+          ${link?.action_link ? `<div style="margin-top:10px;word-break:break-all;font-size:11px;color:var(--gold-dim)">${link.action_link}</div>` : ''}
         </div>`;
       result.style.display = 'block';
       toast('Acesso liberado e magic link enviado!');

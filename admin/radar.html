@@ -485,9 +485,11 @@
     <div class="login-box">
       <div class="login-logo">4P</div>
       <div class="login-sub">Admin · Radar</div>
-      <label>Senha de acesso</label>
-      <input type="password" id="login-pwd" placeholder="••••••••••" onkeydown="if(event.key==='Enter')doLogin()" />
-      <button class="btn-login" onclick="doLogin()">Entrar</button>
+      <label>E-mail</label>
+      <input type="email" id="login-email" placeholder="admin@exemplo.com" autocomplete="username" />
+      <label>Senha</label>
+      <input type="password" id="login-pwd" placeholder="••••••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()" />
+      <button class="btn-login" id="login-btn" onclick="doLogin()">Entrar</button>
       <div id="login-error">Senha incorreta.</div>
     </div>
   </div>
@@ -681,41 +683,64 @@
   <script>
     const SUPA_URL = 'https://vfmtntdaohuwitajxyqc.supabase.co';
     const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmbXRudGRhb2h1d2l0YWp4eXFjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODgyOTksImV4cCI6MjA5MjM2NDI5OX0.ZM5IcM2OhVL5koj68xqP22reVFQ4ZVOR9rJ9ovxeYVI';
-    const ADMIN_PASS = '4P@admin2025';
 
-    let supa = null;
+    // Chave pública: o que o admin pode fazer é decidido pelo banco (RLS +
+    // tabela admin_users), nunca por uma senha conferida no navegador.
+    const supa = supabase.createClient(SUPA_URL, SUPA_KEY);
     let allOps = [];
     let currentTab = 'pendente';
     let editingId = null;
 
     // ── LOGIN ──
-    function doLogin() {
+    function showAdminPanel() {
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('admin-panel').style.display = 'block';
+      loadAll();
+    }
+
+    async function sessionIsAdmin() {
+      const { data, error } = await supa.rpc('is_admin');
+      if (error) throw error;
+      return data === true;
+    }
+
+    async function doLogin() {
+      const email = document.getElementById('login-email').value.trim().toLowerCase();
       const pwd = document.getElementById('login-pwd').value;
       const err = document.getElementById('login-error');
-      if (pwd === ADMIN_PASS) {
-        sessionStorage.setItem('radar_admin', '1');
-        document.getElementById('login-screen').style.display = 'none';
-        document.getElementById('admin-panel').style.display = 'block';
-        supa = supabase.createClient(SUPA_URL, SUPA_KEY);
-        loadAll();
-      } else {
-        err.style.display = 'block';
+      const btn = document.getElementById('login-btn');
+      const fail = msg => { err.textContent = msg; err.style.display = 'block'; };
+      if (!email || !pwd) { fail('Informe e-mail e senha.'); return; }
+
+      btn.disabled = true;
+      err.style.display = 'none';
+      try {
+        const { error } = await supa.auth.signInWithPassword({ email, password: pwd });
         document.getElementById('login-pwd').value = '';
+        if (error) { fail('E-mail ou senha incorretos.'); return; }
+        if (await sessionIsAdmin()) { showAdminPanel(); return; }
+        await supa.auth.signOut();
+        fail('Esta conta não tem permissão de administrador.');
+      } catch (e) {
+        fail('Erro ao entrar: ' + (e.message || e));
+      } finally {
+        btn.disabled = false;
       }
     }
 
-    function doLogout() {
-      sessionStorage.removeItem('radar_admin');
+    async function doLogout() {
+      await supa.auth.signOut();
       location.reload();
     }
 
-    // Auto-login se já autenticado na sessão
-    window.addEventListener('DOMContentLoaded', () => {
-      if (sessionStorage.getItem('radar_admin') === '1') {
-        document.getElementById('login-screen').style.display = 'none';
-        document.getElementById('admin-panel').style.display = 'block';
-        supa = supabase.createClient(SUPA_URL, SUPA_KEY);
-        loadAll();
+    // Reabre o painel se já houver uma sessão de admin neste navegador.
+    window.addEventListener('DOMContentLoaded', async () => {
+      const { data } = await supa.auth.getSession();
+      if (!data.session) return;
+      try {
+        if (await sessionIsAdmin()) showAdminPanel();
+      } catch (e) {
+        console.error('Falha ao verificar sessão de admin', e);
       }
     });
 
