@@ -1,0 +1,77 @@
+# Agente de voz (`services/voice`)
+
+Etapa 2.1: ligação de saída **real** para um celular do time, com áudio nos dois sentidos.
+Pipeline escolhido (opção C de `fase2-provedores-voz.md`; decisão em `adr/0001-pipeline-de-voz.md`):
+
+```
+celular ⇄ operadora (Twilio Elastic SIP) ⇄ LiveKit SIP ⇄ sala LiveKit ⇄ worker do agente
+                                                              Deepgram (fala → texto)
+                                                              Claude Haiku 5.5 (resposta)
+                                                              Cartesia ou ElevenLabs (texto → fala)
+```
+
+## Travas desta fase
+
+- **Só liga para números em `VOICE_TEST_ALLOWED_NUMBERS`.** Lista vazia = nenhuma ligação. A regra é conferida no comando que pede a ligação **e** no worker que disca. Um job criado por outro caminho, com número fora da lista, é recusado antes de discar (testado contra um servidor LiveKit real).
+- **Abertura fixa** e não interrompível: o agente diz que é uma inteligência artificial e que é uma ligação de teste.
+- **Sem gravação.** `record=False`: áudio, transcrição e traces não vão para a gravação do LiveKit Cloud.
+- **Limites:** toque de até `VOICE_RINGING_TIMEOUT_SECONDS` (30 s) e ligação de até `VOICE_MAX_CALL_SECONDS` (5 min). Quando a pessoa desliga, a sala é apagada.
+- **Logs** mascaram o telefone (`+5511*******21`) e nunca trazem chaves. Cada turno registra as latências medidas pelo LiveKit (`end_of_turn_delay`, `transcription_delay`, `llm_node_ttft`, `tts_node_ttfb`, `playback_latency`), que são a base do spike 2.2.
+
+## Contas necessárias
+
+| Conta | O que pegar | Variáveis |
+|---|---|---|
+| LiveKit Cloud (plano Build, grátis) | URL do projeto e uma API key | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
+| Twilio | Número BR + Elastic SIP Trunk | `SIP_TRUNK_*` (seção abaixo) |
+| Deepgram | API key | `DEEPGRAM_API_KEY` |
+| Anthropic | API key | `ANTHROPIC_API_KEY` |
+| Cartesia **ou** ElevenLabs | API key e o ID de uma voz em português | `CARTESIA_API_KEY` + `CARTESIA_VOICE_ID`, ou `VOICE_TTS_PROVIDER=elevenlabs` + `ELEVEN_API_KEY` + `ELEVENLABS_VOICE_ID` |
+
+As chaves vão **só no `.env`** (fora do git). Não cole chaves em chats, issues ou commits.
+
+## Twilio: número e tronco SIP
+
+1. **Número brasileiro:** no console da Twilio, compre um número local BR. A Twilio exige um *Regulatory Bundle* com os documentos da empresa (CNPJ); a aprovação pode levar dias.
+2. **Elastic SIP Trunk:** crie um tronco e, em *Termination*:
+   - defina o *Termination SIP URI* (algo como `ai-sdr.pstn.twilio.com`). Esse host vai em `SIP_TRUNK_ADDRESS`;
+   - crie uma *Credential List* (usuário e senha) e associe ao tronco. Vão em `SIP_TRUNK_USERNAME` e `SIP_TRUNK_PASSWORD`.
+3. Associe o número comprado ao tronco e coloque-o em `SIP_TRUNK_NUMBER`.
+4. Rode `make voice-trunk`. O comando cria o tronco de saída no LiveKit e imprime o ID (`ST_...`). Coloque esse ID em `LIVEKIT_SIP_OUTBOUND_TRUNK_ID`.
+
+Custos de referência: número ~US$ 4,25/mês; ligação para celular ~US$ 0,0623/min (ver `fase2-provedores-voz.md`).
+
+## Primeira ligação
+
+```bash
+# 1. Telefones do time que AUTORIZARAM receber a ligação de teste:
+#    VOICE_TEST_ALLOWED_NUMBERS=+5511...,+5521...   (no .env)
+
+make voice-check                      # diz o que falta; não liga
+make voice-worker                     # em um terminal: worker registrado no LiveKit
+make voice-dial TO=+5511XXXXXXXXX     # em outro: pede a ligação
+```
+
+`voice-dial` imprime `call_ref` e a sala. O worker loga `discando`, depois `atendida` ou `ligação não completada` com o código SIP real (486 ocupado, 480 sem resposta etc.), e um `turno` por fala com as latências.
+
+**Cada ligação atendida custa dinheiro de verdade** (operadora + Deepgram + Claude + TTS): cerca de US$ 0,10 por minuto.
+
+## Erros comuns
+
+| Mensagem | Causa |
+|---|---|
+| `variáveis de ambiente ausentes: ...` | Falta configurar o que está listado. |
+| `... não está em VOICE_TEST_ALLOWED_NUMBERS` | O número não foi autorizado. É de propósito. |
+| `erro do LiveKit ao discar` com `sip not connected` | O servidor LiveKit não tem o serviço SIP. O LiveKit Cloud já tem; num servidor próprio é preciso subir o `livekit/sip`. |
+| `ligação não completada` com `sip_status_code` 401/403 | Usuário e senha do tronco não conferem com a Credential List da Twilio. |
+| `ligação não completada` com 404/484 | Número de destino ou formato inválido para a operadora. |
+
+## O que foi verificado sem conta paga
+
+- Testes unitários: trava da lista (formatos diferentes, número fora da lista, lista vazia, metadata adulterado), montagem do pedido SIP (espera atender, limites de toque e duração), montagem do tronco (Brasil, host válido), raciocínio do Claude sempre desligado e erros que não vazam telefone nem chave.
+- Contra um **servidor LiveKit real** (imagem oficial, modo dev, local):
+  - o worker registrou como `ai-sdr-voice`;
+  - `voice-dial` para número fora da lista foi recusado antes de chamar o LiveKit;
+  - um despacho com número autorizado chegou ao worker, que tentou discar e registrou o erro real `sip not connected` (servidor local sem SIP);
+  - um despacho forjado direto na API, com número fora da lista, foi recusado pelo worker antes de discar.
+- **Ainda não feito:** ligação para a rede telefônica. Exige as contas acima; é o critério de aceite da etapa 2.1.

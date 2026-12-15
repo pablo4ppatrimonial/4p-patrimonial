@@ -49,12 +49,42 @@ Convenções:
 | `DATABASE_URL_DOCKER` | sim | Mesma base de `DATABASE_URL`, mas com o host `host.docker.internal`, para a API em contêiner alcançar o Supabase local. |
 | `SUPABASE_ANON_KEY` | sim | Repassada ao contêiner `web` (o `SUPABASE_URL` dele já aponta para `host.docker.internal`). |
 
+## Agente de voz (`services/voice`)
+
+Guia de configuração em `docs/voz.md`. Rode `make voice-check` para ver o que falta (não imprime chaves).
+
+| Variável | Obrigatória | Segredo | Padrão | Descrição |
+|---|---|---|---|---|
+| `LIVEKIT_URL` | sim | não | — | Servidor de mídia. LiveKit Cloud: `wss://<projeto>.livekit.cloud`. |
+| `LIVEKIT_API_KEY` | sim | não | — | Chave de API do LiveKit. |
+| `LIVEKIT_API_SECRET` | sim | **sim** | — | Segredo da chave de API do LiveKit. |
+| `LIVEKIT_SIP_OUTBOUND_TRUNK_ID` | sim | não | — | ID do tronco SIP de saída (`ST_...`), impresso por `make voice-trunk`. |
+| `VOICE_TEST_ALLOWED_NUMBERS` | sim, para ligar | não (dado pessoal) | vazio | Telefones que podem receber ligação na Fase 2, separados por vírgula; normalizados para E.164. **Vazio = nenhuma ligação sai.** Conferido no comando que pede a ligação e de novo no worker. |
+| `DEEPGRAM_API_KEY` | sim | **sim** | — | Fala para texto (streaming). |
+| `DEEPGRAM_MODEL` / `DEEPGRAM_LANGUAGE` | não | não | `nova-3` / `pt-BR` | Modelo e idioma do STT. |
+| `ANTHROPIC_API_KEY` | sim | **sim** | — | LLM da conversa (Claude). |
+| `VOICE_LLM_MODEL` | não | não | `claude-haiku-5-5` | Modelo da conversa. O raciocínio vai sempre desligado (latência). |
+| `VOICE_LLM_EFFORT` | não | não | `low` | `low`, `medium` ou `high`. |
+| `VOICE_LLM_MAX_TOKENS` | não | não | `300` | Teto de tokens por resposta. |
+| `VOICE_TTS_PROVIDER` | não | não | `cartesia` | `cartesia` ou `elevenlabs`. |
+| `CARTESIA_API_KEY` / `CARTESIA_VOICE_ID` | sim, se `cartesia` | chave **sim** | — | Texto para fala. A voz precisa falar português. |
+| `CARTESIA_MODEL` | não | não | `sonic-3` | Modelo da Cartesia. |
+| `ELEVEN_API_KEY` / `ELEVENLABS_VOICE_ID` | sim, se `elevenlabs` | chave **sim** | — | Texto para fala (ElevenLabs). |
+| `ELEVENLABS_MODEL` | não | não | `eleven_flash_v2_5` | Modelo da ElevenLabs. |
+| `VOICE_TURN_DETECTION` | não | não | `vad` | Como detectar o fim da fala: `vad` (Silero, local) ou `stt` (Deepgram). Será comparado no spike 2.2. |
+| `VOICE_RINGING_TIMEOUT_SECONDS` | não | não | `30` | Quanto tempo deixa tocar (10 a 80). |
+| `VOICE_MAX_CALL_SECONDS` | não | não | `300` | Duração máxima da ligação; o LiveKit desliga ao atingir (30 a 1800). |
+| `VOICE_AGENT_NAME` | não | não | `ai-sdr-voice` | Nome do agente no despacho explícito. |
+| `SIP_TRUNK_ADDRESS` | só para `make voice-trunk` | não | — | Host de terminação do tronco na operadora (Twilio: `<nome>.pstn.twilio.com`). |
+| `SIP_TRUNK_NUMBER` | só para `make voice-trunk` | não | — | Número de origem comprado na operadora (aparece para quem recebe). |
+| `SIP_TRUNK_USERNAME` / `SIP_TRUNK_PASSWORD` | só para `make voice-trunk` | senha **sim** | — | Credencial SIP do tronco. Vai para o LiveKit e nunca é impressa. |
+
 ## Previstas para as próximas etapas
 
 Ainda **não** são lidas pelo código; entram nesta tabela quando forem implementadas.
 
 | Etapa | Variáveis |
 |---|---|
-| 2 Voz e telefonia | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `OPENAI_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` |
+| 2.2 Spike (opcional) | `OPENAI_API_KEY` (comparação com speech-to-speech) |
 | 5 Integrações | `META_APP_SECRET`, `META_VERIFY_TOKEN`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |
 | Observabilidade | `SENTRY_DSN` |

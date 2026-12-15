@@ -1,7 +1,7 @@
 # Atalhos de desenvolvimento do AI SDR. Requer: Docker, uv, pnpm (Node 22).
 SUPABASE := pnpm dlx supabase@3
 
-.PHONY: setup secrets-rotate db-up db-down db-status db-reset db-test up down logs api web lint test test-integration check
+.PHONY: setup secrets-rotate voice-check voice-worker voice-dial voice-trunk db-up db-down db-status db-reset db-test up down logs api web lint test test-integration check
 
 setup:            ## Instala dependências Python e Node e cria o .env
 	uv sync
@@ -12,6 +12,19 @@ setup:            ## Instala dependências Python e Node e cria o .env
 
 secrets-rotate:   ## Recifra os segredos com a chave mestra ativa (ver docs/seguranca.md)
 	uv run --env-file .env python -m sdr_api.secrets.rotate
+
+voice-check:      ## Confere a configuração do agente de voz (não liga, não imprime chaves)
+	uv run --env-file .env python -m sdr_voice.check
+
+voice-worker: voice-check ## Sobe o worker do agente de voz (ver docs/voz.md)
+	uv run --env-file .env python -m livekit.agents start services/voice/sdr_voice/worker.py
+
+voice-dial:       ## Ligação de TESTE real: make voice-dial TO=+5511... (só números autorizados)
+	@test -n "$(TO)" || (echo "uso: make voice-dial TO=+55..." && exit 2)
+	uv run --env-file .env python -m sdr_voice.dial "$(TO)"
+
+voice-trunk:      ## Cria o tronco SIP de saída no LiveKit com os dados SIP_TRUNK_*
+	uv run --env-file .env python -m sdr_voice.trunk create
 
 db-up:            ## Sobe o Supabase local (Postgres 17 + Auth + Studio)
 	$(SUPABASE) start

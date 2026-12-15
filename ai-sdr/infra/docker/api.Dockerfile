@@ -11,6 +11,7 @@ WORKDIR /app
 # Dependências primeiro (camada em cache enquanto o lockfile não mudar).
 COPY pyproject.toml uv.lock ./
 COPY services/api/pyproject.toml services/api/pyproject.toml
+COPY services/voice/pyproject.toml services/voice/pyproject.toml
 COPY packages/sdr_core/pyproject.toml packages/sdr_core/pyproject.toml
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; \
