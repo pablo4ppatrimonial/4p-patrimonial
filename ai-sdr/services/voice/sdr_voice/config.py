@@ -52,6 +52,16 @@ class VoiceSettings(BaseSettings):
     voice_interruption_mode: Literal["vad", "adaptive"] = "vad"
     voice_interruption_min_seconds: float = Field(default=0.5, ge=0.2, le=2.0)
 
+    # Caixa postal (AMD do LiveKit, com o LLM e o STT da própria sessão: sem custo de
+    # outro provedor). Ao detectar máquina, desliga sem deixar recado.
+    voice_amd_enabled: bool = True
+    # Até quando a triagem fica aberta, a partir do atendimento.
+    voice_amd_timeout_seconds: float = Field(default=20.0, ge=5, le=60)
+
+    # Transferência para humano (SIP REFER). Vazio = o agente não transfere.
+    voice_transfer_number: str | None = None
+    voice_transfer_ringing_seconds: int = Field(default=25, ge=10, le=60)
+
     # Detecção de fim de turno: "vad" (Silero, local), "stt" (endpointing do Deepgram).
     voice_turn_detection: Literal["vad", "stt"] = "vad"
 
@@ -129,11 +139,25 @@ class VoiceSettings(BaseSettings):
         "sip_trunk_password",
         "voice_spin_script_file",
         "voice_company_name",
+        "voice_transfer_number",
         mode="before",
     )
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value
+
+    @field_validator("voice_transfer_number")
+    @classmethod
+    def _parse_transfer(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            phone = normalize_phone(value)
+        except InvalidPhoneError as exc:
+            raise ValueError(f"VOICE_TRANSFER_NUMBER é inválido ({mask_phone(value)})") from exc
+        if not phone.e164.startswith("+55"):
+            raise ValueError("VOICE_TRANSFER_NUMBER deve ser um número do Brasil")
+        return phone.e164
 
     def _missing(self, names: list[str]) -> list[str]:
         return [name.upper() for name in names if getattr(self, name) is None]

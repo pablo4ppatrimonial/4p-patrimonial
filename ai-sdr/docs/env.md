@@ -79,6 +79,10 @@ Guia de configuração em `docs/voz.md`. Rode `make voice-check` para ver o que 
 | `VOICE_SILENCE_MAX_PROMPTS` | não | não | `1` | Quantos avisos de silêncio antes de desligar (0 a 3; 0 = desliga no primeiro silêncio). |
 | `VOICE_INTERRUPTION_MODE` | não | não | `vad` | Como detectar que o lead falou por cima: `vad` (Silero, local) ou `adaptive` (modelo do LiveKit Cloud, ignora "uhum"). |
 | `VOICE_INTERRUPTION_MIN_SECONDS` | não | não | `0.5` | Fala mínima para contar como interrupção (0,2 a 2). |
+| `VOICE_AMD_ENABLED` | não | não | `true` | Detecta caixa postal, URA e "fora da área" no início da ligação e desliga sem deixar recado. Usa o Deepgram e o Claude da sessão. |
+| `VOICE_AMD_TIMEOUT_SECONDS` | não | não | `20` | Quanto tempo o detector de caixa postal fica ativo depois do atendimento (5 a 60). |
+| `VOICE_TRANSFER_NUMBER` | não | não | — | Telefone do time (Brasil, E.164) para onde o agente transfere quando o lead pede uma pessoa. Vazio = sem transferência. Exige Call Transfer + PSTN Transfer no tronco Twilio. |
+| `VOICE_TRANSFER_RINGING_SECONDS` | não | não | `25` | Quanto tempo a transferência toca no número do time antes de desistir (10 a 60). |
 | `VOICE_RINGING_TIMEOUT_SECONDS` | não | não | `30` | Quanto tempo deixa tocar (10 a 80). |
 | `VOICE_MAX_CALL_SECONDS` | não | não | `300` | Duração máxima da ligação; o LiveKit desliga ao atingir (30 a 1800). |
 | `VOICE_AGENT_NAME` | não | não | `ai-sdr-voice` | Nome do agente no despacho explícito. |

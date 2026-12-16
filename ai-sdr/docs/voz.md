@@ -32,9 +32,42 @@ Código em `sdr_voice/call_flow.py`; textos fixos em `sdr_voice/prompts.py`.
 | "Não me liguem mais" (opt-out falado) | Dois caminhos independentes, basta um: o LLM chama `registrar_opt_out`, **e** um detector em código confere toda fala final do lead (frases como "não me liga mais", "para de me ligar", "tira meu número", "me descadastra"). O agente para o que estiver falando, confirma com frase fixa ("Entendido. Não vamos mais ligar para você...") e desliga. "Não tenho interesse" e "me liga mais tarde" **não** são opt-out. |
 | Lead desliga | A sessão fecha e a sala é apagada. |
 
-O encerramento acontece uma vez só, venha de onde vier (LLM, detector ou silêncio). Se a despedida falhar (TTS fora), a ligação é desligada mesmo assim. No fim, o log `sessão encerrada` traz `end_reason` e `opt_out`; o pedido de opt-out também gera o evento `opt-out` (nível WARNING).
+O encerramento acontece uma vez só, venha de onde vier (LLM, detector ou silêncio). Se a despedida falhar (TTS fora), a ligação é desligada mesmo assim. No fim, o log `sessão encerrada` traz `end_reason` (`nao_atendida` quando a discagem falhou), `opt_out` e a categoria do AMD; o pedido de opt-out também gera o evento `opt-out` (nível WARNING).
 
 **Ainda não feito:** gravar o opt-out na lista de bloqueio do banco (`sdr.suppression_list`). Nesta fase as ligações vão só para números do time e não estão ligadas a um lead. A gravação entra com a fila de discagem (Fase 3), e a pré-checagem de compliance (`suppressed`) já bloqueia números dessa lista.
+
+### Caixa postal e transferência para humano (etapa 2.5)
+
+**Caixa postal e atendimento automático.** Dois detectores, basta um:
+
+1. **AMD do LiveKit Agents** (`VOICE_AMD_ENABLED`, ligado por padrão). Ouve os primeiros segundos depois do atendimento e classifica com o Deepgram e o Claude que a sessão já usa, sem outro provedor nem custo fixo. O resultado vai para o log `amd` (`category`, `reason`). O agente desliga quando a classificação é:
+
+   | Categoria do AMD | `end_reason` |
+   |---|---|
+   | `machine-vm` (caixa postal) | `caixa_postal` |
+   | `machine-unavailable` ("fora da área", "desligado") | `indisponivel` |
+   | `machine-ivr` (URA, "digite 1") | `atendimento_automatico` |
+   | `machine-screening` (triagem de chamadas) | `triagem_automatica` |
+
+   `human`, `uncertain` e tempo esgotado (`VOICE_AMD_TIMEOUT_SECONDS`) seguem a conversa. Se o AMD falhar, o erro é logado (`amd falhou`) e a conversa segue com o detector de frases.
+2. **Detector de frases em código**, ativo só no começo da ligação (enquanto o AMD não termina, ou durante `VOICE_AMD_TIMEOUT_SECONDS` sem AMD): "caixa postal", "deixe sua mensagem", "após o sinal", "está fora da área de serviço", "não pode atender no momento", "este número não existe" etc. Depois disso, a mesma frase dita por uma pessoa não desliga a ligação.
+
+Em caixa postal o agente **desliga sem deixar recado**: nada de ligação em massa gravando mensagens. A abertura (aviso de IA) toca normalmente enquanto o AMD ouve, porque ele só classifica e não trava a fala.
+
+**Transferência para humano.** Só existe se `VOICE_TRANSFER_NUMBER` estiver preenchido (um número do Brasil, em E.164). Aí o LLM ganha a ferramenta `transferir_para_humano` (motivo: `pediu_humano`, `lead_quente`, `duvida_especifica`, `outro`; e um resumo de até 500 caracteres) e a usa quando a pessoa pede para falar com alguém ou quer avançar na hora.
+
+1. O agente avisa, sem poder ser interrompido: "Vou te passar para alguém da nossa equipe agora. Um instante, por favor."
+2. O LiveKit pede à Twilio a transferência (SIP REFER) para o número do time, com tom de chamada, esperando até `VOICE_TRANSFER_RINGING_SECONDS`.
+3. Deu certo: o agente sai da ligação e o log `sessão encerrada` traz `end_reason=transferida`.
+4. Falhou (ninguém atendeu, Twilio recusou, erro de rede): o erro real é logado (`transferência falhou`, com o código SIP em `detail`), o agente diz "Desculpe, não consegui completar a transferência agora. Alguém da equipe vai te ligar de volta..." e continua a conversa. Não tenta de novo na mesma ligação.
+
+Sem `VOICE_TRANSFER_NUMBER`, o agente não tem a ferramenta e, se pedirem uma pessoa, diz que não há ninguém disponível para transferir agora e que a equipe pode retornar, sem prometer horário.
+
+O resumo da transferência vai por enquanto só para o log. Gravar em `sdr.handoffs` e avisar o vendedor entra na Fase 3.
+
+**Configuração na Twilio (não verificada ainda, depende da conta):** no Elastic SIP Trunk, ligue **Call Transfer (SIP REFER)** e **Enable PSTN Transfer** (seção de transferência nas configurações do tronco). Sem isso, a Twilio recusa a transferência e o agente cai no caminho de falha acima. Cada transferência gera uma segunda perna de ligação cobrada pela Twilio.
+
+**Validação pendente:** os dois recursos precisam de ligações reais. Caixa postal muda de operadora para operadora (Vivo, Claro, TIM, Oi) e o AMD precisa ser conferido em cada uma; a transferência precisa do tronco configurado.
 
 ### Script de testes de conversa
 
@@ -42,7 +75,8 @@ O encerramento acontece uma vez só, venha de onde vier (LLM, detector ou silên
 - confirma que é IA quando perguntado;
 - opt-out falado chama a ferramenta e desliga;
 - "não tenho interesse" encerra com despedida;
-- uma resposta de Situação é registrada no SPIN.
+- uma resposta de Situação é registrada no SPIN;
+- pedir para falar com uma pessoa chama `transferir_para_humano`.
 
 Custa centavos. Sem a chave, os testes são pulados, sem simulação. A integração das ferramentas com a sessão é testada sem rede por `tests/test_session_plumbing.py`, com um LLM roteirizado.
 
@@ -96,6 +130,9 @@ make voice-dial TO=+5511XXXXXXXXX     # em outro: pede a ligação
 | `o roteiro em ... é um rascunho` / `roteiro inválido em ...` | `VOICE_SPIN_SCRIPT_FILE` aponta para um rascunho ou um arquivo inválido. Exporte a versão publicada (`docs/spin.md`). |
 | `process exited with a non-zero exit code` ao parar o worker com Ctrl+C | Normal: são os processos ociosos sendo encerrados. |
 | `ligação não completada` com 404/484 | Número de destino ou formato inválido para a operadora. |
+| `transferência falhou` com `detail` "SIP 403" ou "SIP 405" | A Twilio não aceitou o REFER: ligue Call Transfer e PSTN Transfer no tronco. |
+| `transferência falhou` com "SIP 408", "SIP 480" ou "SIP 486" | O número do time não atendeu ou estava ocupado. |
+| `VOICE_TRANSFER_NUMBER ... deve ser um número do Brasil` | O número de transferência precisa começar com +55. |
 
 ## O que foi verificado sem conta paga
 

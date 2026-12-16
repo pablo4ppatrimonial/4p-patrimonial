@@ -21,6 +21,12 @@ OPT_OUT_CONFIRMATION = (
     "Entendido. Não vamos mais ligar para você. Desculpe o incômodo e tenha um bom dia."
 )
 
+TRANSFER_ANNOUNCEMENT = "Vou te passar para alguém da nossa equipe agora. Um instante, por favor."
+TRANSFER_FAILED = (
+    "Desculpe, não consegui completar a transferência agora. "
+    "Alguém da equipe vai te ligar de volta. Posso continuar te ajudando enquanto isso?"
+)
+
 TEST_INSTRUCTIONS = """\
 Você é o assistente de voz do AI SDR, uma inteligência artificial, numa ligação de \
 TESTE para alguém do próprio time que autorizou receber a ligação.
@@ -45,4 +51,15 @@ a ferramenta confirma e encerra.
 pediu para desligar), chame encerrar_ligacao com o motivo e uma despedida curta. Não \
 escreva a despedida fora da ferramenta.
 - Se for interrompido, pare, ouça e responda ao que a pessoa disse.
+"""
+
+TRANSFER_RULE = """\
+- Se a pessoa pedir para falar com alguém da equipe, ou mostrar interesse claro e quiser \
+seguir agora, chame transferir_para_humano com o motivo e um resumo para quem vai atender. \
+Não escreva o aviso de transferência: a ferramenta avisa.
+"""
+
+NO_TRANSFER_RULE = """\
+- Se a pessoa pedir para falar com alguém da equipe, diga que não há ninguém disponível \
+para transferir agora e que a equipe pode retornar a ligação. Não prometa horário.
 """

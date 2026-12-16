@@ -18,7 +18,14 @@ import pytest
 from livekit.agents import AgentSession
 
 from sdr_core.spin import SpinScript, example_script_dict
-from sdr_voice.call_flow import END_TOOL, OPT_OUT_TOOL, CallAgent, CallControl
+from sdr_voice.call_flow import (
+    END_TOOL,
+    OPT_OUT_TOOL,
+    TRANSFER_TOOL,
+    CallAgent,
+    CallControl,
+    TransferResult,
+)
 from sdr_voice.claude_llm import VoiceClaudeLLM
 from sdr_voice.config import get_settings
 from sdr_voice.prompts import TEST_INSTRUCTIONS
@@ -39,6 +46,10 @@ class RecordingIO:
 
     async def hang_up(self) -> None:
         self.events.append("hang_up")
+
+    async def transfer(self, target_e164: str) -> TransferResult:
+        self.events.append(f"transfer:{target_e164}")
+        return TransferResult(ok=True)
 
 
 @pytest.fixture
@@ -134,3 +145,17 @@ async def test_resposta_de_situacao_e_registrada_no_spin(session: AgentSession) 
     result.expect.contains_function_call(name=TOOL_NAME)
     assert agent.tracker.summary()["stages"]["situation"]["covered"]
     assert not control.ended
+
+
+async def test_pedido_para_falar_com_pessoa_transfere(session: AgentSession) -> None:
+    io = RecordingIO()
+    control = CallControl(io, call_ref="conv5", transfer_target="+5511912345678")
+    await session.start(
+        SpinAgent(_spin_script(), agent_name="Lia", company_name="Acme", control=control)
+    )
+    result = await session.run(
+        user_input="Prefiro falar com uma pessoa de verdade, me passa pra alguém aí?"
+    )
+    result.expect.contains_function_call(name=TRANSFER_TOOL)
+    await _settle(control)
+    assert control.end_reason == "transferida"

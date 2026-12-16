@@ -63,3 +63,18 @@ def test_mascara_de_telefone():
     assert mask_phone("+5511987654321") == "+5511*******21"
     assert "98765" not in mask_phone("+5511987654321")
     assert mask_phone("123") == "***"
+
+
+def test_numero_de_transferencia_e_normalizado_e_validado() -> None:
+    from pydantic import ValidationError
+
+    from sdr_voice.config import VoiceSettings
+
+    settings = VoiceSettings(_env_file=None, voice_transfer_number="(11) 91234-5678")
+    assert settings.voice_transfer_number == "+5511912345678"
+    assert VoiceSettings(_env_file=None, voice_transfer_number="").voice_transfer_number is None
+    with pytest.raises(ValidationError, match="Brasil"):
+        VoiceSettings(_env_file=None, voice_transfer_number="+14155550123")
+    with pytest.raises(ValidationError) as exc:
+        VoiceSettings(_env_file=None, voice_transfer_number="11 1234")
+    assert "1234" not in str(exc.value).replace("+111**34", "")

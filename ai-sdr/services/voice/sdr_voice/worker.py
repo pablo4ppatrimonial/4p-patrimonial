@@ -16,11 +16,15 @@ Rodar: `python -m livekit.agents start services/voice/sdr_voice/worker.py`
 LiveKit Cloud: `record=False`.
 """
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import Callable
 
+from google.protobuf.duration_pb2 import Duration
 from livekit import api
 from livekit.agents import (
+    AMD,
     AgentServer,
     AgentSession,
     JobContext,
@@ -34,8 +38,16 @@ from livekit.agents.voice.events import (
     UserStateChangedEvent,
 )
 from livekit.plugins import cartesia, deepgram, elevenlabs, silero
+from livekit.protocol.sip import SIPTransferStatus
 
-from sdr_voice.call_flow import CallAgent, CallControl, SilenceMonitor, silence_handler
+from sdr_voice.call_flow import (
+    CallAgent,
+    CallControl,
+    SilenceMonitor,
+    TransferResult,
+    amd_outcome,
+    silence_handler,
+)
 from sdr_voice.claude_llm import VoiceClaudeLLM
 from sdr_voice.config import VoiceSettings, get_settings
 from sdr_voice.dialing import (
@@ -110,8 +122,10 @@ def build_session(settings: VoiceSettings, vad) -> AgentSession:
 class LiveKitCallIO:
     """Implementa call_flow.CallIO com a sessão e a sala do LiveKit."""
 
-    def __init__(self, ctx: JobContext) -> None:
+    def __init__(self, ctx: JobContext, target: CallTarget, settings: VoiceSettings) -> None:
         self._ctx = ctx
+        self._target = target
+        self._settings = settings
         self.session: AgentSession | None = None
 
     async def say(self, text: str) -> None:
@@ -125,6 +139,27 @@ class LiveKitCallIO:
     async def hang_up(self) -> None:
         # Apagar a sala derruba o participante SIP: a operadora encerra a chamada.
         await self._ctx.delete_room()
+
+    async def transfer(self, target_e164: str) -> TransferResult:
+        request = api.TransferSIPParticipantRequest(
+            participant_identity=self._target.participant_identity,
+            room_name=self._ctx.room.name,
+            transfer_to=f"tel:{target_e164}",
+            play_dialtone=True,
+            ringing_timeout=Duration(seconds=self._settings.voice_transfer_ringing_seconds),
+        )
+        try:
+            response = await self._ctx.api.sip.transfer_sip_participant(request)
+        except api.SipCallError as exc:
+            return TransferResult(ok=False, detail=f"SIP {exc.sip_status_code} {exc.sip_status}")
+        except api.TwirpError as exc:
+            return TransferResult(ok=False, detail=f"{exc.code}: {exc.message}")
+        if response.status == SIPTransferStatus.STS_TRANSFER_SUCCESSFUL:
+            return TransferResult(ok=True)
+        return TransferResult(
+            ok=False,
+            detail=f"status {SIPTransferStatus.Name(response.status)} motivo {response.reason}",
+        )
 
 
 def _log_turn(target: CallTarget, event: ConversationItemAddedEvent) -> None:
@@ -186,14 +221,16 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.log_context_fields = {"call_ref": target.call_ref}
     await ctx.connect()
 
-    io = LiveKitCallIO(ctx)
-    control = CallControl(io, call_ref=target.call_ref)
+    io = LiveKitCallIO(ctx, target, settings)
+    control = CallControl(
+        io, call_ref=target.call_ref, transfer_target=settings.voice_transfer_number
+    )
     agent, opening_text = build_agent(settings, control)
     session = build_session(settings, vad=ctx.proc.userdata["vad"])
     io.session = session
     session.on("conversation_item_added", lambda ev: _log_turn(target, ev))
 
-    # Opt-out falado: o detector confere toda fala final, mesmo se o LLM não reagir.
+    # Opt-out falado e caixa postal: o detector confere toda fala final do lead.
     def _on_transcript(ev: UserInputTranscribedEvent) -> None:
         control.on_user_transcript(ev.transcript, is_final=ev.is_final)
 
@@ -209,14 +246,20 @@ async def entrypoint(ctx: JobContext) -> None:
     )
     session.on("user_state_changed", lambda ev: _on_user_state(ev, on_state))
 
+    amd_category: list[str] = []
+    answered: list[bool] = []
+
     def _on_close(ev: CloseEvent) -> None:
         logger.info(
             "sessão encerrada",
             extra={
                 "call_ref": target.call_ref,
                 "reason": str(ev.reason),
-                "end_reason": control.end_reason or "lead_desligou",
+                # Sem atendimento, o fim não foi do lead: a discagem falhou.
+                "end_reason": control.end_reason
+                or ("lead_desligou" if answered else "nao_atendida"),
                 "opt_out": control.opt_out_source is not None,
+                "amd": amd_category[0] if amd_category else None,
                 "error": repr(ev.error) if ev.error else None,
             },
         )
@@ -229,30 +272,8 @@ async def entrypoint(ctx: JobContext) -> None:
 
     session.on("close", _on_close)
 
-    logger.info("discando", extra={"call_ref": target.call_ref, "to": target.masked_phone})
-    try:
-        await ctx.api.sip.create_sip_participant(build_sip_request(target, settings))
-    except api.SipCallError as exc:
-        # Ocupado, não atendeu, número inexistente: registra o código SIP real.
-        logger.warning(
-            "ligação não completada",
-            extra={
-                "call_ref": target.call_ref,
-                "sip_status_code": exc.sip_status_code,
-                "sip_status": exc.sip_status,
-            },
-        )
-        ctx.shutdown(reason="sip-call-failed")
-        return
-    except api.TwirpError as exc:
-        logger.error(
-            "erro do LiveKit ao discar",
-            extra={"call_ref": target.call_ref, "code": exc.code, "detail": exc.message},
-        )
-        ctx.shutdown(reason="sip-request-failed")
-        return
-
-    logger.info("atendida", extra={"call_ref": target.call_ref})
+    # A sessão sobe antes de discar (ela espera o participante SIP entrar na sala) e o
+    # AMD precisa estar ativo antes da discagem para ouvir desde o atendimento.
     await session.start(
         agent=agent,
         room=ctx.room,
@@ -263,5 +284,76 @@ async def entrypoint(ctx: JobContext) -> None:
         ),
         record=False,
     )
-    # A identificação como IA é fixa e não pode ser interrompida.
-    session.say(opening_text, allow_interruptions=False)
+
+    async with contextlib.AsyncExitStack() as stack:
+        amd: AMD | None = None
+        if settings.voice_amd_enabled:
+            # Sem trava de resposta: o AMD só classifica; a abertura (IA) toca normalmente.
+            # llm=None e stt=None: usa o Claude e o Deepgram da sessão, sem outro provedor.
+            amd = await stack.enter_async_context(
+                AMD(
+                    session,
+                    llm=None,
+                    stt=None,
+                    participant_identity=target.participant_identity,
+                    wait_until_answered=True,
+                    gate_replies=False,
+                    timeout=settings.voice_amd_timeout_seconds,
+                )
+            )
+
+        logger.info("discando", extra={"call_ref": target.call_ref, "to": target.masked_phone})
+        try:
+            await ctx.api.sip.create_sip_participant(build_sip_request(target, settings))
+        except api.SipCallError as exc:
+            # Ocupado, não atendeu, número inexistente: registra o código SIP real.
+            logger.warning(
+                "ligação não completada",
+                extra={
+                    "call_ref": target.call_ref,
+                    "sip_status_code": exc.sip_status_code,
+                    "sip_status": exc.sip_status,
+                },
+            )
+            ctx.shutdown(reason="sip-call-failed")
+            return
+        except api.TwirpError as exc:
+            logger.error(
+                "erro do LiveKit ao discar",
+                extra={"call_ref": target.call_ref, "code": exc.code, "detail": exc.message},
+            )
+            ctx.shutdown(reason="sip-request-failed")
+            return
+
+        logger.info("atendida", extra={"call_ref": target.call_ref})
+        answered.append(True)
+        # A identificação como IA é fixa e não pode ser interrompida.
+        session.say(opening_text, allow_interruptions=False)
+
+        if amd is None:
+            # Sem AMD, o detector de frases fica ativo pelo mesmo tempo de triagem.
+            await asyncio.sleep(settings.voice_amd_timeout_seconds)
+            control.close_screening()
+            return
+        try:
+            result = await amd.execute()
+        except Exception:
+            # Falha do AMD não derruba a ligação: segue como se fosse uma pessoa.
+            logger.exception("amd falhou", extra={"call_ref": target.call_ref})
+            control.close_screening()
+            return
+
+    category = result.category.value
+    amd_category.append(category)
+    logger.info(
+        "amd",
+        extra={
+            "call_ref": target.call_ref,
+            "category": category,
+            "amd_reason": result.reason.value,
+        },
+    )
+    reason = amd_outcome(category)
+    if reason is not None and not control.ended:
+        await control.machine_detected(reason)
+    control.close_screening()

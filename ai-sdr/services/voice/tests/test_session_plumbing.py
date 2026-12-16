@@ -14,8 +14,8 @@ from livekit.agents import AgentSession, llm
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 
 from sdr_core.spin import SpinScript, example_script_dict
-from sdr_voice.call_flow import END_TOOL, OPT_OUT_TOOL, CallControl
-from sdr_voice.prompts import OPT_OUT_CONFIRMATION
+from sdr_voice.call_flow import END_TOOL, OPT_OUT_TOOL, TRANSFER_TOOL, CallControl, TransferResult
+from sdr_voice.prompts import OPT_OUT_CONFIRMATION, TRANSFER_ANNOUNCEMENT
 from sdr_voice.spin_agent import TOOL_NAME, SpinAgent
 
 
@@ -67,6 +67,10 @@ class RecordingIO:
 
     async def hang_up(self) -> None:
         self.events.append("hang_up")
+
+    async def transfer(self, target_e164: str) -> TransferResult:
+        self.events.append(f"transfer:{target_e164}")
+        return TransferResult(ok=True)
 
 
 def _agent(control: CallControl) -> SpinAgent:
@@ -121,3 +125,21 @@ async def test_spin_e_encerramento_dentro_da_sessao() -> None:
         await _settle(control)
     assert control.end_reason == "concluida"
     assert io.events == ["say:Até amanhã!", "hang_up"]
+
+
+async def test_transferencia_dentro_da_sessao() -> None:
+    io = RecordingIO()
+    control = CallControl(io, call_ref="s3", transfer_target="+5511912345678")
+    model = ScriptedLLM(
+        [[(TRANSFER_TOOL, {"motivo": "pediu_humano", "resumo": "Quer falar com vendas."})]]
+    )
+    async with AgentSession(llm=model) as session:
+        await session.start(_agent(control))
+        result = await session.run(user_input="quero falar com uma pessoa")
+        result.expect.next_event().is_function_call(name=TRANSFER_TOOL)
+        result.expect.next_event().is_function_call_output()
+        result.expect.no_more_events()
+        await _settle(control)
+    assert model.requests == 1
+    assert io.events == [f"say:{TRANSFER_ANNOUNCEMENT}", "transfer:+5511912345678"]
+    assert control.end_reason == "transferida"
